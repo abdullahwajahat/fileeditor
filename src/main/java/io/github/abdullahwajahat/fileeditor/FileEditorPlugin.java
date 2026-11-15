@@ -8,7 +8,14 @@ import io.github.abdullahwajahat.fileeditor.session.SessionManager;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /**
@@ -19,9 +26,11 @@ public final class FileEditorPlugin extends JavaPlugin {
     private EditorConfig editorConfig;
     private FileAccess files;
     private SessionManager sessions;
+    private NamespacedKey bookKey;
 
     @Override
     public void onEnable() {
+        bookKey = new NamespacedKey(this, "editor_book");
         saveDefaultConfig();
         String error = reloadSettings();
         if (error != null) {
@@ -77,5 +86,34 @@ public final class FileEditorPlugin extends JavaPlugin {
 
     public SessionManager sessions() {
         return sessions;
+    }
+
+    // ---- the Book and Quill handed out by the Book button ----
+
+    /** Marks the editor's Book and Quill so it can be recognised and taken back. */
+    public NamespacedKey bookKey() {
+        return bookKey;
+    }
+
+    public boolean isEditorBook(ItemStack item) {
+        return item != null && item.getType() == Material.WRITABLE_BOOK && item.hasItemMeta()
+                && isEditorBook(item.getItemMeta());
+    }
+
+    public boolean isEditorBook(ItemMeta meta) {
+        return meta != null && meta.getPersistentDataContainer().has(bookKey, PersistentDataType.BYTE);
+    }
+
+    /** Removes every editor book from the player's inventory and cursor. */
+    public void removeEditorBooks(Player player) {
+        PlayerInventory inv = player.getInventory();
+        for (int i = 0; i < inv.getSize(); i++) {
+            if (isEditorBook(inv.getItem(i))) {
+                inv.setItem(i, null);
+            }
+        }
+        if (isEditorBook(player.getItemOnCursor())) {
+            player.setItemOnCursor(null);
+        }
     }
 }

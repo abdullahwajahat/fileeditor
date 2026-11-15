@@ -4,16 +4,14 @@ plugins {
 }
 
 group = "io.github.abdullahwajahat"
-version = "0.1.0-SNAPSHOT"
+version = "0.2.0-SNAPSHOT"
 
-// Lowest version the plugin supports. Servers accept plugins whose api-version is the
-// same as or older than their own, so building against an old API makes one jar that
-// runs on every Paper from 1.20.6 up to the newest 26.x. (api-version 26.3 was refused
-// with "Unsupported API version" by older servers.)
-val apiVersion = "1.20"
-val paperApi = "1.20.6-R0.1-SNAPSHOT"
+// Same Paper release as the AntiCheat plugin. Servers older than this refuse the jar
+// with "Unsupported API version 26.3".
+val apiVersion = "26.3"
+val paperApi = "26.3.build.249-stable"
 // Version used by `gradle runServer` for local testing.
-val testServerVersion = "1.20.6"
+val testServerVersion = "26.3"
 
 repositories {
     mavenCentral()
@@ -37,8 +35,7 @@ java {
 tasks {
     compileJava {
         options.encoding = "UTF-8"
-        // Java 21 bytecode loads on servers running Java 21 or newer (Paper 1.20.6+ needs 21 anyway).
-        options.release = 21
+        options.release = 25
     }
 
     compileTestJava {

@@ -37,7 +37,7 @@ class FileAccessTest {
     private FileAccess access(long maxBytes) throws IOException {
         EditorConfig config = new EditorConfig(".", maxBytes,
                 List.of("**/*.jar", "libraries/**"), List.of("logs/**"),
-                true, 14, 16, 2, 100, true, 2.5, 0.4f, 400, true, 4.0);
+                true, 14, 16, 2, 100, true, 80, 2.5, 0.4f, 400, true, 4.0, List.of());
         return new FileAccess(server, config, data, Logger.getAnonymousLogger());
     }
 
@@ -130,6 +130,49 @@ class FileAccessTest {
         assertEquals("a: 1\nb: 2\n", Files.readString(file));
         assertEquals(FileAccess.SaveResult.SAVED, files.save(doc, "tester", true));
         assertEquals("a: 9\n", Files.readString(file));
+    }
+
+    @Test
+    void deleteMovesToTrash() throws Exception {
+        Files.createDirectories(server.resolve("plugins/Old"));
+        Files.writeString(server.resolve("plugins/Old/config.yml"), "a: 1\n");
+        Path trashed = files.trash(files.root().resolve("plugins/Old"), "tester");
+        assertFalse(Files.exists(server.resolve("plugins/Old")));
+        assertEquals("a: 1\n", Files.readString(trashed.resolve("config.yml")));
+        assertTrue(trashed.startsWith(data.toRealPath().resolve("trash")));
+        assertTrue(Files.readString(data.resolve("edits.log")).contains("tester deleted plugins/Old"));
+    }
+
+    @Test
+    void refusesToMoveProtectedThings() throws Exception {
+        Files.createDirectories(server.resolve("plugins/Foo"));
+        Files.writeString(server.resolve("plugins/Foo.jar"), "x");
+        Files.createDirectories(server.resolve("logs"));
+        Files.writeString(server.resolve("logs/latest.log"), "x");
+        // A folder holding a blocked jar, a read-only folder, the root and FileEditor's own folder.
+        assertThrows(FileAccessException.class, () -> files.trash(files.root().resolve("plugins"), "tester"));
+        assertThrows(FileAccessException.class, () -> files.trash(files.root().resolve("logs"), "tester"));
+        assertThrows(FileAccessException.class, () -> files.trash(files.root(), "tester"));
+        assertThrows(FileAccessException.class,
+                () -> files.rename(files.root().resolve("plugins/FileEditor"), "x", "tester"));
+        assertTrue(Files.exists(server.resolve("plugins/Foo.jar")));
+    }
+
+    @Test
+    void renamesAndCreatesFolders() throws Exception {
+        Files.writeString(server.resolve("a.txt"), "x");
+        Path renamed = files.rename(files.root().resolve("a.txt"), "b.txt", "tester");
+        assertEquals("b.txt", renamed.getFileName().toString());
+        assertTrue(Files.exists(server.resolve("b.txt")));
+        assertThrows(FileAccessException.class, () -> files.rename(renamed, "../c.txt", "tester"));
+        assertThrows(FileAccessException.class, () -> files.rename(renamed, "c.jar", "tester"));
+        Files.writeString(server.resolve("d.txt"), "x");
+        assertThrows(FileAccessException.class, () -> files.rename(renamed, "d.txt", "tester"));
+
+        Path folder = files.createFolder(files.root(), "notes", "tester");
+        assertTrue(Files.isDirectory(folder));
+        assertThrows(FileAccessException.class, () -> files.createFolder(files.root(), "notes", "tester"));
+        assertThrows(FileAccessException.class, () -> files.createFolder(files.root(), "a/b", "tester"));
     }
 
     @Test

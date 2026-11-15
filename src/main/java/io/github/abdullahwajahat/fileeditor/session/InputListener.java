@@ -2,6 +2,7 @@ package io.github.abdullahwajahat.fileeditor.session;
 
 import io.github.abdullahwajahat.fileeditor.FileEditorPlugin;
 import io.papermc.paper.event.player.AsyncChatEvent;
+import java.util.List;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -11,19 +12,28 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerEditBookEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.player.PlayerToggleSneakEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.meta.WritableBookMeta;
 
 /**
  * Turns normal player actions into screen input while a screen is open:
  * clicking presses what you look at, scrolling the hotbar scrolls, a double
  * sneak re-centres, and chat answers prompts. Clicks are cancelled so they
- * don't break blocks or hit mobs.
+ * don't break blocks or hit mobs. Also keeps the editor's Book and Quill from
+ * leaving the player's hotbar.
  */
 public final class InputListener implements Listener {
     private final FileEditorPlugin plugin;
@@ -40,6 +50,10 @@ public final class InputListener implements Listener {
     public void onInteract(PlayerInteractEvent event) {
         EditorSession session = session(event.getPlayer());
         if (session == null || event.getAction() == Action.PHYSICAL) {
+            return;
+        }
+        // Right-clicking the editor book must reach the game so the book opens.
+        if (session.inBookMode() && event.getAction().isRightClick() && plugin.isEditorBook(event.getItem())) {
             return;
         }
         event.setCancelled(true);
@@ -122,13 +136,80 @@ public final class InputListener implements Listener {
         });
     }
 
+    // ---- the editor's Book and Quill ----
+
+    /** The player clicked Done (or Sign) in the editor book: take its pages, never change the item. */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onEditBook(PlayerEditBookEvent event) {
+        if (!plugin.isEditorBook(event.getPreviousBookMeta())) {
+            return;
+        }
+        event.setCancelled(true);
+        Player player = event.getPlayer();
+        // Read through WritableBookMeta: its plain-text getPages() is not deprecated.
+        WritableBookMeta edited = event.getNewBookMeta();
+        List<String> pages = List.copyOf(edited.getPages());
+        plugin.getServer().getScheduler().runTask(plugin, () -> {
+            EditorSession session = session(player);
+            if (session != null && session.inBookMode()) {
+                session.finishBook(pages);
+            } else {
+                plugin.removeEditorBooks(player);
+            }
+        });
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onDrop(PlayerDropItemEvent event) {
+        if (plugin.isEditorBook(event.getItemDrop().getItemStack())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onInventoryClick(InventoryClickEvent event) {
+        boolean involvesBook = plugin.isEditorBook(event.getCurrentItem()) || plugin.isEditorBook(event.getCursor());
+        if (!involvesBook && event.getClick() == ClickType.NUMBER_KEY && event.getWhoClicked() instanceof Player p) {
+            involvesBook = plugin.isEditorBook(p.getInventory().getItem(event.getHotbarButton()));
+        }
+        if (!involvesBook && event.getClick() == ClickType.SWAP_OFFHAND && event.getWhoClicked() instanceof Player p) {
+            involvesBook = plugin.isEditorBook(p.getInventory().getItemInOffHand());
+        }
+        if (involvesBook) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onInventoryDrag(InventoryDragEvent event) {
+        if (plugin.isEditorBook(event.getOldCursor())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onSwapHands(PlayerSwapHandItemsEvent event) {
+        if (plugin.isEditorBook(event.getMainHandItem()) || plugin.isEditorBook(event.getOffHandItem())) {
+            event.setCancelled(true);
+        }
+    }
+
+    /** Removes an editor book left over from a crash or restart. */
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        plugin.removeEditorBooks(event.getPlayer());
+    }
+
+    // ---- closing ----
+
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         plugin.sessions().close(event.getPlayer());
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onDeath(PlayerDeathEvent event) {
+        event.getDrops().removeIf(plugin::isEditorBook);
         plugin.sessions().close(event.getPlayer());
     }
 

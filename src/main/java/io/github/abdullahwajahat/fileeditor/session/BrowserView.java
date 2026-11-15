@@ -13,10 +13,17 @@ import java.util.List;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 
-/** Lists one folder. Click a folder to open it, or a file to edit it. */
+/**
+ * Lists one folder. Click an entry to select it and click it again to open it.
+ * Rename and Delete act on the selected entry; Delete moves it to FileEditor's
+ * trash folder rather than erasing it.
+ */
 public final class BrowserView extends View {
     private final Path dir;
     private List<FileAccess.Entry> entries = List.of();
+    private Path selected;
+    /** Set after the first Delete click; the second click deletes. */
+    private boolean confirmDelete;
 
     public BrowserView(EditorSession session, Path dir) {
         super(session);
@@ -35,6 +42,18 @@ public final class BrowserView extends View {
             entries = List.of();
             session.error(e.getMessage());
         }
+        if (selected != null && entries.stream().noneMatch(e -> e.path().equals(selected))) {
+            selected = null;
+        }
+    }
+
+    private FileAccess.Entry selectedEntry() {
+        for (FileAccess.Entry e : entries) {
+            if (e.path().equals(selected)) {
+                return e;
+            }
+        }
+        return null;
     }
 
     @Override
@@ -45,9 +64,10 @@ public final class BrowserView extends View {
     @Override
     public void build(Layout layout, List<ElementSpec> out) {
         String rel = session.files().relative(dir);
-        String title = " Files: /" + rel;
-        title = FontWidth.fit(title, layout.innerWidth());
-        out.add(layout.title(Component.text(title, NamedTextColor.GOLD), title));
+        String count = "  " + entries.size() + " items";
+        String title = FontWidth.fit(" Files: /" + rel, layout.innerWidth() - FontWidth.width(count));
+        out.add(layout.title(Component.text(title, NamedTextColor.GOLD)
+                .append(Component.text(count, NamedTextColor.GRAY)), title + count));
 
         int offset = hasParent() ? 1 : 0;
         for (int i = 0; i < layout.rows(); i++) {
@@ -60,22 +80,34 @@ public final class BrowserView extends View {
                         " .. (up one folder)", bg, Layout.ROW_HOVER, this::goUp));
             } else {
                 FileAccess.Entry entry = entries.get(index - offset);
-                out.add(entryRow(layout, i, entry, bg));
+                out.add(entryRow(layout, i, entry, entry.path().equals(selected) ? Layout.SELECTED_BG : bg));
             }
         }
 
-        List<Button> buttons = new ArrayList<>();
-        buttons.add(scroll > 0 ? new Button("▲", () -> scrollBy(-layout.rows(), layout)) : Button.disabled("▲"));
-        buttons.add(scroll + layout.rows() < itemCount()
+        boolean edit = session.canEdit();
+        FileAccess.Entry sel = selectedEntry();
+        boolean canChange = edit && sel != null && !sel.readOnly();
+
+        List<Button> top = new ArrayList<>();
+        top.add(scroll > 0 ? new Button("▲", () -> scrollBy(-layout.rows(), layout)) : Button.disabled("▲"));
+        top.add(scroll + layout.rows() < itemCount()
                 ? new Button("▼", () -> scrollBy(layout.rows(), layout)) : Button.disabled("▼"));
-        buttons.add(hasParent() ? new Button("Up", this::goUp) : Button.disabled("Up"));
-        buttons.add(session.canEdit() ? new Button("New file", this::newFile) : Button.disabled("New file"));
-        buttons.add(new Button("Refresh", () -> {
+        top.add(hasParent() ? new Button("Up", this::goUp) : Button.disabled("Up"));
+        top.add(sel != null ? new Button("Open", () -> open(sel)) : Button.disabled("Open"));
+        top.add(new Button("Refresh", () -> {
             reload();
             session.info("Refreshed.");
         }));
-        buttons.add(new Button("Close", session::requestClose));
-        layout.buttons(buttons, out);
+        top.add(new Button("Close", session::requestClose));
+        layout.buttons(0, top, out);
+
+        List<Button> bottom = new ArrayList<>();
+        bottom.add(edit ? new Button("New file", this::newFile) : Button.disabled("New file"));
+        bottom.add(edit ? new Button("New folder", this::newFolder) : Button.disabled("New folder"));
+        bottom.add(canChange ? new Button("Rename", () -> rename(sel)) : Button.disabled("Rename"));
+        bottom.add(canChange ? Button.danger(confirmDelete ? "Confirm delete" : "Delete", () -> delete(sel))
+                : Button.disabled("Delete"));
+        layout.buttons(1, bottom, out);
     }
 
     private ElementSpec entryRow(Layout layout, int row, FileAccess.Entry entry, int bg) {
@@ -85,7 +117,17 @@ public final class BrowserView extends View {
         name = FontWidth.fit(name, layout.innerWidth() - FontWidth.width(info));
         Component text = Component.text(name, entry.directory() ? NamedTextColor.YELLOW : NamedTextColor.WHITE)
                 .append(Component.text(info, NamedTextColor.DARK_GRAY));
-        return layout.row(row, text, name + info, bg, Layout.ROW_HOVER, () -> open(entry));
+        return layout.row(row, text, name + info, bg, Layout.ROW_HOVER, () -> clickEntry(entry));
+    }
+
+    private void clickEntry(FileAccess.Entry entry) {
+        confirmDelete = false;
+        if (entry.path().equals(selected)) {
+            open(entry);
+            return;
+        }
+        selected = entry.path();
+        session.info(entry.name() + " selected. Click it again to open it.");
     }
 
     private void open(FileAccess.Entry entry) {
@@ -105,25 +147,66 @@ public final class BrowserView extends View {
     private void goUp() {
         Path parent = dir.getParent();
         if (parent != null && hasParent()) {
-            session.show(new BrowserView(session, parent));
+            BrowserView up = new BrowserView(session, parent);
+            up.selected = dir;
+            session.show(up);
         }
     }
 
     private void newFile() {
         session.requestInput("Type a name for the new file in chat (for example notes.txt).", null, typed -> {
-            String name = typed.strip();
-            if (name.isEmpty() || name.contains("..")) {
-                session.error("That is not a valid file name.");
-                return;
-            }
             try {
-                Path target = dir.resolve(name).normalize();
-                TextDocument doc = session.files().createBlank(target);
+                String name = FileAccess.checkName(typed);
+                TextDocument doc = session.files().createBlank(dir.resolve(name).normalize());
                 session.info("New file " + doc.relativePath() + ". Click Save to create it.");
                 session.show(new EditorView(session, doc, dir));
-            } catch (FileAccessException | RuntimeException e) {
-                session.error(e.getMessage() == null ? "That is not a valid file name." : e.getMessage());
+            } catch (FileAccessException e) {
+                session.error(e.getMessage());
             }
         });
+    }
+
+    private void newFolder() {
+        session.requestInput("Type a name for the new folder in chat.", null, typed -> {
+            try {
+                Path created = session.files().createFolder(dir, typed, session.player().getName());
+                reload();
+                selected = created;
+                session.success("Created folder " + created.getFileName() + ".");
+            } catch (FileAccessException e) {
+                session.error(e.getMessage());
+            }
+        });
+    }
+
+    private void rename(FileAccess.Entry entry) {
+        session.requestInput("Type the new name for " + entry.name() + " in chat.", entry.name(), typed -> {
+            try {
+                Path renamed = session.files().rename(entry.path(), typed, session.player().getName());
+                reload();
+                selected = renamed;
+                session.success("Renamed to " + renamed.getFileName() + ".");
+            } catch (FileAccessException e) {
+                session.error(e.getMessage());
+            }
+        });
+    }
+
+    private void delete(FileAccess.Entry entry) {
+        if (!confirmDelete) {
+            confirmDelete = true;
+            session.error("Delete " + entry.name() + (entry.directory() ? " and everything in it" : "")
+                    + "? Click Confirm delete. (It goes to plugins/FileEditor/trash.)");
+            return;
+        }
+        confirmDelete = false;
+        try {
+            session.files().trash(entry.path(), session.player().getName());
+            selected = null;
+            reload();
+            session.success(entry.name() + " moved to plugins/FileEditor/trash.");
+        } catch (FileAccessException e) {
+            session.error(e.getMessage());
+        }
     }
 }

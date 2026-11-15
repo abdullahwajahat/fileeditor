@@ -130,6 +130,20 @@ public final class TextDocument {
         }
     }
 
+    /** Replaces {@code count} lines starting at {@code start} with {@code replacement}, as one undo step. */
+    public void replaceLines(int start, int count, List<String> replacement) {
+        snapshot();
+        lines.subList(start, start + count).clear();
+        lines.addAll(start, replacement);
+        if (lines.isEmpty()) {
+            lines.add("");
+        }
+    }
+
+    public List<String> lines(int start, int count) {
+        return List.copyOf(lines.subList(start, Math.min(lines.size(), start + count)));
+    }
+
     public boolean canUndo() {
         return !history.isEmpty();
     }

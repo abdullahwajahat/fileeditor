@@ -37,6 +37,17 @@ class TextDocumentTest {
     }
 
     @Test
+    void replaceLinesIsOneUndoStep() {
+        TextDocument doc = parse("a\nb\nc\nd\n");
+        doc.replaceLines(1, 2, java.util.List.of("x", "y", "z"));
+        assertEquals("a\nx\ny\nz\nd\n", doc.serialize());
+        doc.undo();
+        assertEquals("a\nb\nc\nd\n", doc.serialize());
+        doc.replaceLines(0, 4, java.util.List.of());
+        assertEquals(1, doc.lineCount());
+    }
+
+    @Test
     void deletingTheLastLineLeavesOneEmptyLine() {
         TextDocument doc = parse("only\n");
         doc.removeLine(0);

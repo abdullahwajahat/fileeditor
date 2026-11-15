@@ -6,7 +6,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 
 /**
  * Where things go on the panel and how they look. Rows from top to bottom:
- * title, {@code rows} content rows, status line, buttons.
+ * title, {@code rows} content rows, status line, two rows of buttons.
  */
 public final class Layout {
     public static final int ROW_SPACING = 11;
@@ -17,17 +17,28 @@ public final class Layout {
     public static final int ROW_ALT_BG = 0x90101010;
     public static final int ROW_HOVER = 0xC0304860;
     public static final int SELECTED_BG = 0xD0285080;
+    public static final int MATCH_BG = 0xD0604010;
     public static final int STATUS_BG = 0xB0101820;
     public static final int BUTTON_BG = 0xD0303030;
     public static final int BUTTON_HOVER = 0xE0407040;
+    public static final int DANGER_BG = 0xD0602020;
+    public static final int DANGER_HOVER = 0xE0903030;
 
     private final int width;
     private final int rows;
 
-    public record Button(String label, Runnable action) {
-        /** A greyed-out button that can't be clicked. */
+    /** A button; {@code action} null means greyed out. {@code danger} colours it red. */
+    public record Button(String label, Runnable action, boolean danger) {
+        public Button(String label, Runnable action) {
+            this(label, action, false);
+        }
+
         public static Button disabled(String label) {
-            return new Button(label, null);
+            return new Button(label, null, false);
+        }
+
+        public static Button danger(String label, Runnable action) {
+            return new Button(label, action, true);
         }
     }
 
@@ -45,7 +56,7 @@ public final class Layout {
     }
 
     private double rowY(int index) {
-        double top = (rows + 3) * ROW_SPACING / 2.0;
+        double top = (rows + 4) * ROW_SPACING / 2.0;
         return top - (index + 1) * ROW_SPACING;
     }
 
@@ -62,8 +73,8 @@ public final class Layout {
         return fullRow("status", rowY(rows + 1), text, plain, STATUS_BG, 0, null);
     }
 
-    /** A row of buttons centred under the panel. */
-    public void buttons(List<Button> buttons, List<ElementSpec> out) {
+    /** A row of buttons centred under the panel; {@code line} is 0 or 1. */
+    public void buttons(int line, List<Button> buttons, List<ElementSpec> out) {
         int[] widths = new int[buttons.size()];
         int total = 0;
         for (int i = 0; i < buttons.size(); i++) {
@@ -72,13 +83,15 @@ public final class Layout {
         }
         total += BUTTON_GAP * Math.max(0, buttons.size() - 1);
         double x = -total / 2.0;
-        double y = rowY(rows + 2);
+        double y = rowY(rows + 2 + line);
         for (int i = 0; i < buttons.size(); i++) {
             Button b = buttons.get(i);
             Component label = Component.text(" " + b.label() + " ",
                     b.action() == null ? NamedTextColor.DARK_GRAY : NamedTextColor.WHITE);
-            out.add(new ElementSpec("button" + i + ":" + b.label(), x + widths[i] / 2.0, y, label, widths[i],
-                    BUTTON_BG, BUTTON_HOVER, b.action()));
+            int bg = b.danger() && b.action() != null ? DANGER_BG : BUTTON_BG;
+            int hover = b.danger() ? DANGER_HOVER : BUTTON_HOVER;
+            out.add(new ElementSpec("button" + line + "_" + i + ":" + b.label(), x + widths[i] / 2.0, y, label,
+                    widths[i], bg, hover, b.action()));
             x += widths[i] + BUTTON_GAP;
         }
     }

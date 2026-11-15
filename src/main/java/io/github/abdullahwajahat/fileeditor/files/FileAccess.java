@@ -2,6 +2,7 @@ package io.github.abdullahwajahat.fileeditor.files;
 
 import io.github.abdullahwajahat.fileeditor.config.EditorConfig;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -42,9 +43,14 @@ public final class FileAccess {
     private final long maxBytes;
     private final boolean backups;
     private final Path backupDir;
+    private final Path trashDir;
+    private final Path dataDir;
     private final Path auditLog;
     private final int historyLimit;
     private final Logger logger;
+
+    /** Most files and folders a folder may contain for it to be renamed or deleted in one go. */
+    private static final int MAX_TREE_ENTRIES = 2000;
 
     public record Entry(Path path, String name, boolean directory, long size, boolean readOnly) {
     }
@@ -60,8 +66,12 @@ public final class FileAccess {
         this.readOnly = new Glob(config.readOnly());
         this.maxBytes = config.maxFileBytes();
         this.backups = config.backupsEnabled();
-        this.backupDir = dataFolder.resolve("backups").toAbsolutePath().normalize();
-        this.auditLog = dataFolder.resolve("edits.log").toAbsolutePath().normalize();
+        Path data = dataFolder.toAbsolutePath().normalize();
+        Files.createDirectories(data);
+        this.dataDir = data.toRealPath();
+        this.backupDir = dataDir.resolve("backups");
+        this.trashDir = dataDir.resolve("trash");
+        this.auditLog = dataDir.resolve("edits.log");
         this.historyLimit = config.undoLimit();
         this.logger = logger;
     }
@@ -123,8 +133,130 @@ public final class FileAccess {
     }
 
     public boolean isReadOnly(Path path) {
+        return isReadOnly(path, false);
+    }
+
+    public boolean isReadOnly(Path path, boolean directory) {
         String rel = relative(path);
-        return !rel.isEmpty() && readOnly.matches(rel, false);
+        return !rel.isEmpty() && readOnly.matches(rel, directory);
+    }
+
+    // ---- file management ----
+
+    /** Checks a file or folder name typed by a player (no folders, no characters Windows rejects). */
+    public static String checkName(String typed) throws FileAccessException {
+        String name = typed == null ? "" : typed.strip();
+        if (name.isEmpty() || name.equals(".") || name.equals("..") || name.length() > 255) {
+            throw new FileAccessException("That is not a valid name.");
+        }
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c < 32 || "/\\<>:\"|?*".indexOf(c) >= 0) {
+                throw new FileAccessException("Names can't contain / \\ < > : \" | ? or *.");
+            }
+        }
+        return name;
+    }
+
+    /**
+     * Moves a file or folder to plugins/FileEditor/trash/&lt;date-time&gt;/&lt;path&gt;
+     * instead of erasing it, so it can be put back by hand.
+     */
+    public Path trash(Path target, String playerName) throws FileAccessException {
+        checkMovable(target);
+        Path dest = trashDir.resolve(LocalDateTime.now().format(BACKUP_STAMP)).resolve(relative(target));
+        try {
+            Files.createDirectories(dest.getParent());
+            Files.move(target, dest);
+        } catch (IOException e) {
+            throw new FileAccessException("Could not delete: " + e.getMessage(), e);
+        }
+        audit(playerName + " deleted " + relative(target) + " (moved to " + relative(dest) + ")");
+        return dest;
+    }
+
+    /** Renames a file or folder inside its current folder. Returns the new path. */
+    public Path rename(Path target, String newName, String playerName) throws FileAccessException {
+        String name = checkName(newName);
+        checkMovable(target);
+        Path dest = target.resolveSibling(name).normalize();
+        checkInside(dest);
+        boolean directory = Files.isDirectory(target);
+        if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) {
+            throw new FileAccessException("Something called " + name + " already exists there.");
+        }
+        if (isBlocked(dest, directory) || isReadOnly(dest, directory)) {
+            throw new FileAccessException("That name is blocked or read-only in the FileEditor config.");
+        }
+        try {
+            Files.move(target, dest);
+        } catch (IOException e) {
+            throw new FileAccessException("Could not rename: " + e.getMessage(), e);
+        }
+        audit(playerName + " renamed " + relative(target) + " to " + relative(dest));
+        return dest;
+    }
+
+    /** Creates an empty folder inside {@code parent}. Returns its path. */
+    public Path createFolder(Path parent, String name, String playerName) throws FileAccessException {
+        String checked = checkName(name);
+        Path dest = parent.resolve(checked).normalize();
+        checkInside(dest);
+        if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) {
+            throw new FileAccessException("Something called " + checked + " already exists there.");
+        }
+        if (isBlocked(dest, true) || isReadOnly(dest, true)) {
+            throw new FileAccessException("That name is blocked or read-only in the FileEditor config.");
+        }
+        try {
+            Files.createDirectory(dest);
+        } catch (IOException e) {
+            throw new FileAccessException("Could not create the folder: " + e.getMessage(), e);
+        }
+        audit(playerName + " created folder " + relative(dest));
+        return dest;
+    }
+
+    /**
+     * Throws unless {@code target} may be renamed or deleted: it must be inside
+     * root, not root itself, not FileEditor's own data, and neither it nor
+     * anything inside it may be blocked or read-only.
+     */
+    private void checkMovable(Path target) throws FileAccessException {
+        checkInside(target);
+        Path path = target.toAbsolutePath().normalize();
+        if (path.equals(root)) {
+            throw new FileAccessException("The top folder can't be renamed or deleted.");
+        }
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+            throw new FileAccessException("That no longer exists.");
+        }
+        if (dataDir.startsWith(path) || path.startsWith(backupDir) || path.startsWith(trashDir)) {
+            throw new FileAccessException("FileEditor's own backups and trash can't be changed here.");
+        }
+        boolean directory = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS);
+        if (isBlocked(path, directory) || isReadOnly(path, directory)) {
+            throw new FileAccessException("That is blocked or read-only in the FileEditor config.");
+        }
+        if (!directory) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(path)) {
+            int[] count = {0};
+            for (Path p : (Iterable<Path>) walk::iterator) {
+                if (++count[0] > MAX_TREE_ENTRIES) {
+                    throw new FileAccessException("That folder holds more than " + MAX_TREE_ENTRIES
+                            + " files; change it from the server's file manager instead.");
+                }
+                boolean dir = Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS);
+                if (!p.equals(path) && (isBlocked(p, dir) || isReadOnly(p, dir))) {
+                    throw new FileAccessException("That folder contains protected files (" + relative(p)
+                            + "), so it can't be renamed or deleted here.");
+                }
+            }
+        } catch (IOException | UncheckedIOException e) {
+            throw new FileAccessException("Could not check that folder: " + e.getMessage(), e);
+        }
     }
 
     /** Folders first, then files, both by name. Blocked entries are left out. */
@@ -258,13 +390,18 @@ public final class FileAccess {
         }
     }
 
-    /** Deletes backup folders older than {@code keepDays}. Safe to run off the main thread. */
+    /** Deletes backup and trash folders older than {@code keepDays}. Safe to run off the main thread. */
     public void pruneBackups(int keepDays) {
-        if (keepDays <= 0 || !Files.isDirectory(backupDir)) {
+        prune(backupDir, keepDays);
+        prune(trashDir, keepDays);
+    }
+
+    private void prune(Path dir, int keepDays) {
+        if (keepDays <= 0 || !Files.isDirectory(dir)) {
             return;
         }
         Instant cutoff = Instant.now().minusSeconds(keepDays * 86_400L);
-        try (DirectoryStream<Path> stamps = Files.newDirectoryStream(backupDir)) {
+        try (DirectoryStream<Path> stamps = Files.newDirectoryStream(dir)) {
             for (Path stamp : stamps) {
                 if (Files.isDirectory(stamp) && Files.getLastModifiedTime(stamp).toInstant().isBefore(cutoff)) {
                     deleteTree(stamp);

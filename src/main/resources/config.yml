@@ -12,7 +12,7 @@ files:
   # Bigger files are refused. The editor is for configs, not logs or worlds.
   max-file-size-kb: 512
 
-  # Paths matching these are hidden and can't be opened.
+  # Paths matching these are hidden and can't be opened, renamed or deleted.
   # Paths are relative to root and use "/". "*" matches inside one folder,
   # "**" matches across folders.
   blocked:
@@ -28,17 +28,20 @@ files:
     - "versions/**"
     - ".paper-remapped/**"
 
-  # Paths matching these can be opened but not saved.
+  # Paths matching these can be opened but not saved, renamed or deleted.
   read-only:
     - "logs/**"
     - "plugins/FileEditor/backups/**"
+    - "plugins/FileEditor/trash/**"
     - "plugins/FileEditor/edits.log"
 
 backups:
   # Before a file is overwritten, the old version is copied to
-  # plugins/FileEditor/backups/<date-time>/<path>.
+  # plugins/FileEditor/backups/<date-time>/<path>. Deleted files and folders
+  # are moved to plugins/FileEditor/trash/<date-time>/<path> instead of being erased.
   enabled: true
-  # Backup folders older than this are deleted when the server starts. 0 keeps them forever.
+  # Backup and trash folders older than this are deleted when the server starts.
+  # 0 keeps them forever.
   keep-days: 14
 
 editor:
@@ -51,6 +54,8 @@ editor:
   # When you retype a line in chat, keep its original indentation.
   # (The Minecraft client strips leading spaces from chat messages.)
   keep-indent: true
+  # Most lines put into a Book and Quill by the Book button.
+  book-lines: 80
 
 screen:
   # Distance from your eyes to the screen, in blocks.
@@ -63,3 +68,16 @@ screen:
   cursor: true
   # If you walk this far from where the screen opened, it moves in front of you again.
   follow-distance: 4.0
+
+# After saving a file that matches "path", the editor shows a Reload button that
+# runs "command" as the player who saved (so their permissions apply).
+# {file} is replaced with the saved file's path. Earlier entries win.
+after-save:
+  - path: "plugins/FileEditor/config.yml"
+    command: "files reload"
+  - path: "plugins/Essentials/**"
+    command: "essentials reload"
+  - path: "plugins/LuckPerms/**"
+    command: "lp reloadconfig"
+  - path: "plugins/WorldGuard/**"
+    command: "wg reload"
