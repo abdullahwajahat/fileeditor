@@ -6,6 +6,8 @@ A Paper plugin that lets trusted staff browse and edit server files from inside 
 It is inspired by [Apps](https://modrinth.com/plugin/apps-beta), which showed that display entities
 make a better in-game GUI than chest menus. It contains none of Apps' code (Apps is "All Rights Reserved").
 
+**Needs:** Paper (or a fork such as Purpur) 1.20.6 or newer, including 26.x, on Java 21+.
+
 ## How the screen works
 
 | Part | How it is done |
