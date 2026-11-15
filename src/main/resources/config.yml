@@ -1,0 +1,65 @@
+# FileEditor - edit server files from inside the game.
+#
+# Anyone with fileeditor.edit can change any file allowed below, including
+# server.properties, ops.json and other plugins' configs. Only give it to
+# people you would give console access to.
+
+files:
+  # The folder players can browse, relative to the server folder.
+  # "." is the whole server folder; "plugins" limits it to plugin configs.
+  root: "."
+
+  # Bigger files are refused. The editor is for configs, not logs or worlds.
+  max-file-size-kb: 512
+
+  # Paths matching these are hidden and can't be opened.
+  # Paths are relative to root and use "/". "*" matches inside one folder,
+  # "**" matches across folders.
+  blocked:
+    - "**/*.jar"
+    - "**/*.mca"
+    - "**/*.mcc"
+    - "**/*.dat"
+    - "**/*.dat_old"
+    - "**/*.db"
+    - "**/session.lock"
+    - "cache/**"
+    - "libraries/**"
+    - "versions/**"
+    - ".paper-remapped/**"
+
+  # Paths matching these can be opened but not saved.
+  read-only:
+    - "logs/**"
+    - "plugins/FileEditor/backups/**"
+    - "plugins/FileEditor/edits.log"
+
+backups:
+  # Before a file is overwritten, the old version is copied to
+  # plugins/FileEditor/backups/<date-time>/<path>.
+  enabled: true
+  # Backup folders older than this are deleted when the server starts. 0 keeps them forever.
+  keep-days: 14
+
+editor:
+  # How many file lines the screen shows at once.
+  visible-rows: 16
+  # How many lines one hotbar scroll moves.
+  scroll-lines: 2
+  # How many changes Undo remembers per open file.
+  undo-limit: 100
+  # When you retype a line in chat, keep its original indentation.
+  # (The Minecraft client strips leading spaces from chat messages.)
+  keep-indent: true
+
+screen:
+  # Distance from your eyes to the screen, in blocks.
+  distance: 2.5
+  # Text size. 0.4 fits about 65 characters per line.
+  scale: 0.4
+  # Screen width in text pixels (most letters are 6 pixels wide).
+  width: 400
+  # Show a small cursor where you are looking.
+  cursor: true
+  # If you walk this far from where the screen opened, it moves in front of you again.
+  follow-distance: 4.0

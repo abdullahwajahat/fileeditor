@@ -1,0 +1,28 @@
+name: FileEditor
+version: '${version}'
+main: io.github.abdullahwajahat.fileeditor.FileEditorPlugin
+api-version: '${apiVersion}'
+description: Browse and edit server files from inside the game on a floating screen.
+author: abdullahwajahat
+
+commands:
+  files:
+    description: Open the in-game file editor.
+    usage: /<command> [path | close | recenter | cancel | reload]
+    aliases: [fe, fileeditor]
+    permission: fileeditor.view
+
+permissions:
+  fileeditor.view:
+    description: Open the file browser and read files.
+    default: op
+  fileeditor.edit:
+    description: Change, create and save files.
+    default: op
+    children:
+      fileeditor.view: true
+  fileeditor.admin:
+    description: Reload the FileEditor config.
+    default: op
+    children:
+      fileeditor.edit: true
