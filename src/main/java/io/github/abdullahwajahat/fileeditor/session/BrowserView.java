@@ -7,6 +7,7 @@ import io.github.abdullahwajahat.fileeditor.ui.ElementSpec;
 import io.github.abdullahwajahat.fileeditor.ui.FontWidth;
 import io.github.abdullahwajahat.fileeditor.ui.Layout;
 import io.github.abdullahwajahat.fileeditor.ui.Layout.Button;
+import io.github.abdullahwajahat.fileeditor.ui.Syntax;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -102,8 +103,11 @@ public final class BrowserView extends View {
         layout.buttons(0, top, out);
 
         List<Button> bottom = new ArrayList<>();
-        bottom.add(edit ? new Button("New file", this::newFile) : Button.disabled("New file"));
+        bottom.add(edit ? new Button("New file", () -> session.show(new TemplateView(session, dir)))
+                : Button.disabled("New file"));
         bottom.add(edit ? new Button("New folder", this::newFolder) : Button.disabled("New folder"));
+        bottom.add(edit && sel != null && !sel.directory() ? new Button("Duplicate", () -> duplicate(sel))
+                : Button.disabled("Duplicate"));
         bottom.add(canChange ? new Button("Rename", () -> rename(sel)) : Button.disabled("Rename"));
         bottom.add(canChange ? Button.danger(confirmDelete ? "Confirm delete" : "Delete", () -> delete(sel))
                 : Button.disabled("Delete"));
@@ -115,7 +119,8 @@ public final class BrowserView extends View {
         String info = entry.directory() ? "" : "  " + FileAccess.formatSize(entry.size())
                 + (entry.readOnly() ? "  read-only" : "");
         name = FontWidth.fit(name, layout.innerWidth() - FontWidth.width(info));
-        Component text = Component.text(name, entry.directory() ? NamedTextColor.YELLOW : NamedTextColor.WHITE)
+        Component text = Component.text(name, entry.directory() ? NamedTextColor.YELLOW
+                        : entry.readOnly() ? NamedTextColor.GRAY : Syntax.fileColor(entry.name()))
                 .append(Component.text(info, NamedTextColor.DARK_GRAY));
         return layout.row(row, text, name + info, bg, Layout.ROW_HOVER, () -> clickEntry(entry));
     }
@@ -153,13 +158,16 @@ public final class BrowserView extends View {
         }
     }
 
-    private void newFile() {
-        session.requestInput("Type a name for the new file in chat (for example notes.txt).", null, typed -> {
+    private void duplicate(FileAccess.Entry entry) {
+        String name = entry.name();
+        int dot = name.lastIndexOf('.');
+        String suggestion = dot > 0 ? name.substring(0, dot) + "-copy" + name.substring(dot) : name + "-copy";
+        session.requestInput("Type a name for the copy of " + name + " in chat.", suggestion, typed -> {
             try {
-                String name = FileAccess.checkName(typed);
-                TextDocument doc = session.files().createBlank(dir.resolve(name).normalize());
-                session.info("New file " + doc.relativePath() + ". Click Save to create it.");
-                session.show(new EditorView(session, doc, dir));
+                Path copy = session.files().copy(entry.path(), typed, session.player().getName());
+                reload();
+                selected = copy;
+                session.success("Copied to " + copy.getFileName() + ".");
             } catch (FileAccessException e) {
                 session.error(e.getMessage());
             }

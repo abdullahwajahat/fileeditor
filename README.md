@@ -24,40 +24,77 @@ Apps sends its display entities as raw packets and needs a separate module for e
 This plugin uses Paper's own per-player entity visibility instead, so it needs no NMS code and no
 other plugins.
 
+## Who can use it
+
+Only the players listed under `allowed-players` in `plugins/FileEditor/config.yml`. There are no
+permission nodes: being op or having `*` doesn't help, and players not on the list don't even see
+`/files`, `/fe` or `/fileeditor` in tab-complete.
+
+```yaml
+allowed-players:
+  - "069a79f4-44e9-4726-a5be-fca90e38aaf5"   # a UUID (safest: it never changes)
+  - "Notch"                                  # or a player name
+```
+
+Edit the list on the server itself (host panel, FTP), then run `/files reload` from the console.
+FileEditor's own `config.yml` is **always hidden** in the editor and can't be opened, created, copied
+over or renamed onto, so nobody can add themselves from in game. The list starts empty, so nobody
+can use the plugin until you add someone.
+
 ## Using it
 
 ### Browsing
 
 `/files` opens the browser at the server folder. Click an entry to select it, and click it again
-(or **Open**) to open it. `..` goes up a folder.
+(or **Open**) to open it. `..` goes up a folder. File names are colored by type: YAML aqua, Skript
+green, JSON gold, properties/TOML purple.
 
 | Button | What it does |
 | --- | --- |
-| **New file** / **New folder** | Asks for a name in chat |
+| **New file** | Pick a type (empty, YAML, Skript, JSON, properties, text, Markdown), then type a name. The extension is added for you, and the file starts with a small example. It's created when you click Save |
+| **New folder** | Asks for a name in chat |
+| **Duplicate** | Copies the selected file under a new name (`-copy` is suggested) |
 | **Rename** | Renames the selected file or folder |
 | **Delete** | Click twice. It moves the selection to `plugins/FileEditor/trash/<date-time>/` instead of erasing it |
 
-`/files plugins/Essentials/config.yml` opens a file directly (Tab-completes paths).
+`/files plugins/Skript/scripts/shop.sk` opens a file directly (Tab-completes paths).
+
+### Which files
+
+Any text file up to 1 MB: `.yml`, `.sk`, `.properties`, `.json`, `.toml`, `.txt`, `.conf`, `.md`,
+`.lang` and so on. Files that aren't UTF-8 (common for older Skript and `.properties` files saved on
+Windows) open as Latin-1, and UTF-16 files with a byte order mark open too. Either way the file is
+saved back in the same encoding, and the title shows `[Latin-1]` or `[UTF-16]`. Binary files (worlds,
+databases, jars) are refused.
 
 ### Editing
 
-The editor shows 16 lines at a time with line numbers and colors (see below). Nothing is written to disk until **Save**.
+The editor shows 16 lines at a time with line numbers and colors. Nothing is written to disk until **Save**.
+
+**Selecting:** click a line to select it, and its full text shows on the status line. **Sneak and
+click** another line to select everything in between. Most buttons work on the selection.
 
 | Button | What it does |
 | --- | --- |
-| click a line | Select it. Click it again (or **Edit**) to retype it in chat |
+| click a selected line again, or **Edit** | Retype that line in chat. With several lines selected, Edit opens them in a book |
 | **Insert** / **Blank** | Add a typed line, or an empty one, below the selection |
-| **Delete** / **Undo** | Remove the selected line / undo the last change |
-| **Book** | Edit up to 80 lines at once in a Book and Quill (see below) |
+| **Delete** | Remove the selected lines |
+| **Copy** / **Cut** / **Paste** | Copy lines, then paste them below the selection. The clipboard stays while the screen is open, so you can paste into another file |
+| **Duplicate** | Copy the selected lines right below themselves |
+| **Move up** / **Move down** | Move the selected lines up or down by one |
+| **Indent** / **Outdent** | Add or remove one indent step on the selected lines. It matches the file's style: 2 spaces, 4 spaces or a tab |
+| **Undo** / **Redo** | Step back and forward through changes |
+| **Book** | Edit many lines at once in a Book and Quill (see below) |
 | **Find** / **Next** | Type text to find (matching lines turn orange), or `:120` to jump to line 120 |
 | **Save** | Write the file. The old version is backed up first |
-| **Reload** | Shown after saving a file that has an `after-save` rule, e.g. `/essentials reload` for Essentials' configs |
+| **Reload** | Shown after saving a file that has an `after-save` rule, e.g. `/sk reload shop` for a Skript script |
 
 ### Editing many lines with a book
 
-**Book** puts a Book and Quill in an empty hotbar slot and selects it. The book holds the lines from
-the selected line onward, or from the top of the screen if none is selected. Right-click the book, edit
-it like any book, and click **Done**. The lines are replaced, and Undo can take the change back.
+**Book** puts a Book and Quill in an empty hotbar slot and selects it. With a range selected, the
+book holds exactly those lines. Otherwise it holds the lines from the selected line onward (up to 80).
+Right-click the book, edit it like any book, and click **Done**. The lines are replaced, and Undo can
+take the change back.
 
 Books keep spaces exactly, so this is the easiest way to fix indentation or change a whole section.
 Each page break is a line break. The book can't be dropped, moved or kept: it disappears when you click
@@ -66,7 +103,8 @@ Done or **Cancel book**, close the editor, die or log out.
 ### Colors
 
 YAML, `.properties`, TOML/INI and JSON files are colored: comments gray, keys aqua, numbers and
-booleans gold, quoted text green. Other files are plain white.
+booleans gold, quoted text green. Skript files show comments gray, lines ending in `:` (events,
+commands, `trigger:`, `if ...:`) gold, `"text"` green and `{variables}` aqua. Other files are plain white.
 
 ### Indentation
 
@@ -80,34 +118,34 @@ A new line copies the indentation of the line above it. To set it yourself, star
 The client also collapses runs of spaces inside a message into one, and a message can be at most
 256 characters. For those cases use **Book**, which has neither limit.
 
-## Commands and permissions
+## Commands
+
+All of these work only for players in `allowed-players`. The console can run `/files reload`.
 
 | Command | What it does |
 | --- | --- |
-| `/files` (`/fe`) | Open the screen, or bring it back in front of you |
+| `/files` (`/fe`, `/fileeditor`) | Open the screen, or bring it back in front of you |
 | `/files <path>` | Open a folder or file directly |
 | `/files close` | Close the screen (asks first if there are unsaved changes) |
 | `/files recenter` | Move the screen in front of you |
 | `/files cancel` | Cancel a chat prompt or a book edit |
-| `/files reload` | Reload `config.yml` (closes open screens) |
-
-| Permission | Default | Allows |
-| --- | --- | --- |
-| `fileeditor.view` | op | Browse and read files |
-| `fileeditor.edit` | op | Change, create and save files (includes view) |
-| `fileeditor.admin` | op | `/files reload` (includes edit) |
+| `/files reload` | Reload `config.yml` (closes open screens and updates who can see the commands) |
 
 ## Safety
 
-Editing files gives a lot of power: `ops.json`, `server.properties` and every plugin config are files.
-**Only give `fileeditor.edit` to people you would trust with the console.** Within that:
+Editing files gives a lot of power: `ops.json`, `server.properties`, Skript scripts (which can run
+console commands) and every plugin config are files. **Only list people you would trust with the
+console.** Within that:
 
 - **Sandbox.** Players can't leave `files.root` (default: the server folder). That covers `..` and
   symlinks pointing outside it.
 - **Blocked paths.** These are hidden and can't be opened: jars, world region files, `.dat`/`.db`
   files, `libraries/`, `versions/` and `cache/`.
 - **Read-only paths.** `logs/` and the plugin's own backups can be viewed but not saved.
-- **Only text.** Files with NUL bytes, files that aren't valid UTF-8 and files over 512 KB are refused.
+- **Own config hidden.** `plugins/FileEditor/config.yml` (with the access list) can never be seen or
+  changed in game, whatever the config says.
+- **Only text.** Binary files (NUL bytes or many control characters) and files over 1 MB are refused.
+  Characters a Latin-1 file can't hold (like emoji) are refused on Save instead of being turned into `?`.
   This covers worlds, databases and big logs.
 - **Formatting kept.** Line endings (`\n` or `\r\n`), the final newline and a UTF-8 BOM are written back as they were.
 - **Backups and trash.** Before a file is overwritten, the old copy goes to `plugins/FileEditor/backups/<date-time>/<path>`.

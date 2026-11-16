@@ -4,6 +4,8 @@ import io.github.abdullahwajahat.fileeditor.config.EditorConfig;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.Charset;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
@@ -45,6 +47,11 @@ public final class FileAccess {
     private final Path backupDir;
     private final Path trashDir;
     private final Path dataDir;
+    /**
+     * FileEditor's own config.yml. It is always hidden, whatever the config
+     * says, so nobody can add themselves to allowed-players from in game.
+     */
+    private final Path ownConfig;
     private final Path auditLog;
     private final int historyLimit;
     private final Logger logger;
@@ -72,6 +79,7 @@ public final class FileAccess {
         this.backupDir = dataDir.resolve("backups");
         this.trashDir = dataDir.resolve("trash");
         this.auditLog = dataDir.resolve("edits.log");
+        this.ownConfig = dataDir.resolve("config.yml");
         this.historyLimit = config.undoLimit();
         this.logger = logger;
     }
@@ -98,10 +106,18 @@ public final class FileAccess {
             throw new FileAccessException("That is not a valid path.");
         }
         checkInside(path);
+        if (isHidden(path)) {
+            throw new FileAccessException("No such file or folder.");
+        }
         if (Files.exists(path) && isBlocked(path, Files.isDirectory(path))) {
             throw new FileAccessException("That path is blocked in the FileEditor config.");
         }
         return path;
+    }
+
+    /** True for FileEditor's own config.yml, which is never shown or changed in game. */
+    public boolean isHidden(Path path) {
+        return path.toAbsolutePath().normalize().equals(ownConfig);
     }
 
     /**
@@ -128,6 +144,9 @@ public final class FileAccess {
     }
 
     public boolean isBlocked(Path path, boolean directory) {
+        if (isHidden(path)) {
+            return true;
+        }
         String rel = relative(path);
         return !rel.isEmpty() && blocked.matches(rel, directory);
     }
@@ -307,10 +326,10 @@ public final class FileAccess {
                         + formatSize(maxBytes) + ".");
             }
             byte[] bytes = Files.readAllBytes(file);
-            String text = decodeText(bytes);
+            Decoded decoded = decodeText(bytes);
             long modified = Files.getLastModifiedTime(file).toMillis();
-            return TextDocument.parse(file, relative(file), text, isReadOnly(file), modified, bytes.length,
-                    historyLimit);
+            return TextDocument.parse(file, relative(file), decoded.text(), decoded.charset(), isReadOnly(file),
+                    modified, bytes.length, historyLimit);
         } catch (NoSuchFileException e) {
             throw new FileAccessException("That file no longer exists.");
         } catch (IOException e) {
@@ -320,6 +339,11 @@ public final class FileAccess {
 
     /** Returns an empty document for a file that does not exist yet. */
     public TextDocument createBlank(Path file) throws FileAccessException {
+        return createBlank(file, List.of(""));
+    }
+
+    /** Returns a document with {@code lines} for a file that does not exist yet (it is created on Save). */
+    public TextDocument createBlank(Path file, List<String> lines) throws FileAccessException {
         checkInside(file);
         if (Files.exists(file)) {
             throw new FileAccessException("A file or folder with that name already exists.");
@@ -330,7 +354,31 @@ public final class FileAccess {
         if (isReadOnly(file)) {
             throw new FileAccessException("You can't create files there (read-only).");
         }
-        return TextDocument.blank(file, relative(file), historyLimit);
+        return TextDocument.blank(file, relative(file), lines, historyLimit);
+    }
+
+    /** Copies a file to a new name in the same folder. Returns the copy's path. */
+    public Path copy(Path source, String newName, String playerName) throws FileAccessException {
+        String name = checkName(newName);
+        checkInside(source);
+        if (!Files.isRegularFile(source) || isBlocked(source, false)) {
+            throw new FileAccessException("Only files can be duplicated.");
+        }
+        Path dest = source.resolveSibling(name).normalize();
+        checkInside(dest);
+        if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) {
+            throw new FileAccessException("Something called " + name + " already exists there.");
+        }
+        if (isBlocked(dest, false) || isReadOnly(dest, false)) {
+            throw new FileAccessException("That name is blocked or read-only in the FileEditor config.");
+        }
+        try {
+            Files.copy(source, dest);
+        } catch (IOException e) {
+            throw new FileAccessException("Could not copy: " + e.getMessage(), e);
+        }
+        audit(playerName + " copied " + relative(source) + " to " + relative(dest));
+        return dest;
     }
 
     /**
@@ -364,7 +412,7 @@ public final class FileAccess {
                 backupNote = " backup=" + relative(backup);
             }
 
-            byte[] bytes = doc.serialize().getBytes(StandardCharsets.UTF_8);
+            byte[] bytes = encode(doc.serialize(), doc.charset());
             Path parent = file.getParent();
             Files.createDirectories(parent);
             Path temp = Files.createTempFile(parent, ".fileeditor-", ".tmp");
@@ -424,22 +472,81 @@ public final class FileAccess {
         }
     }
 
-    static String decodeText(byte[] bytes) throws FileAccessException {
+    /** File text plus the encoding it was read with, so Save writes it back the same way. */
+    record Decoded(String text, Charset charset) {
+    }
+
+    /**
+     * Reads any text file: UTF-16 (with its byte order mark), UTF-8, or else
+     * Latin-1, which maps every byte to one character, so older .sk or
+     * .properties files saved on Windows open and save back byte for byte.
+     * Files with NUL bytes or many control characters are treated as binary.
+     */
+    static Decoded decodeText(byte[] bytes) throws FileAccessException {
+        if (bytes.length >= 2 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xFE) {
+            return new Decoded(strictDecode(bytes, StandardCharsets.UTF_16LE, "UTF-16"), StandardCharsets.UTF_16LE);
+        }
+        if (bytes.length >= 2 && (bytes[0] & 0xFF) == 0xFE && (bytes[1] & 0xFF) == 0xFF) {
+            return new Decoded(strictDecode(bytes, StandardCharsets.UTF_16BE, "UTF-16"), StandardCharsets.UTF_16BE);
+        }
         int probe = Math.min(bytes.length, 8192);
+        int control = 0;
         for (int i = 0; i < probe; i++) {
-            if (bytes[i] == 0) {
+            int b = bytes[i] & 0xFF;
+            if (b == 0) {
                 throw new FileAccessException("That looks like a binary file, so it can't be edited here.");
             }
+            if (b < 0x20 && b != '\t' && b != '\n' && b != '\r' && b != '\f' && b != 0x1B) {
+                control++;
+            }
+        }
+        if (probe > 0 && control * 20 > probe) {
+            throw new FileAccessException("That looks like a binary file, so it can't be edited here.");
         }
         try {
-            return StandardCharsets.UTF_8.newDecoder()
+            return new Decoded(strictDecode(bytes, StandardCharsets.UTF_8, "UTF-8"), StandardCharsets.UTF_8);
+        } catch (FileAccessException notUtf8) {
+            return new Decoded(new String(bytes, StandardCharsets.ISO_8859_1), StandardCharsets.ISO_8859_1);
+        }
+    }
+
+    private static String strictDecode(byte[] bytes, Charset charset, String name) throws FileAccessException {
+        try {
+            return charset.newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(bytes))
                     .toString();
         } catch (CharacterCodingException e) {
-            throw new FileAccessException("That file is not UTF-8 text, so it can't be edited safely here.");
+            throw new FileAccessException("That file is not valid " + name + " text.");
         }
+    }
+
+    /** Encodes for saving; refuses characters the file's encoding can't hold instead of writing "?". */
+    static byte[] encode(String text, Charset charset) throws FileAccessException {
+        try {
+            ByteBuffer buffer = charset.newEncoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .encode(CharBuffer.wrap(text));
+            byte[] bytes = new byte[buffer.remaining()];
+            buffer.get(bytes);
+            return bytes;
+        } catch (CharacterCodingException e) {
+            throw new FileAccessException("This file uses the " + displayName(charset) + " encoding, which can't "
+                    + "hold some characters you typed (like emoji). Remove them and save again.");
+        }
+    }
+
+    /** Short name for the title bar: UTF-8, Latin-1 or UTF-16. */
+    public static String displayName(Charset charset) {
+        if (charset.equals(StandardCharsets.ISO_8859_1)) {
+            return "Latin-1";
+        }
+        if (charset.equals(StandardCharsets.UTF_16LE) || charset.equals(StandardCharsets.UTF_16BE)) {
+            return "UTF-16";
+        }
+        return charset.name();
     }
 
     public static String formatSize(long bytes) {

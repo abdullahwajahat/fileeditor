@@ -55,8 +55,11 @@ public final class Layout {
         return rows;
     }
 
+    /** Rows of buttons under the status line. */
+    public static final int BUTTON_LINES = 3;
+
     private double rowY(int index) {
-        double top = (rows + 4) * ROW_SPACING / 2.0;
+        double top = (rows + 2 + BUTTON_LINES) * ROW_SPACING / 2.0;
         return top - (index + 1) * ROW_SPACING;
     }
 
@@ -73,7 +76,7 @@ public final class Layout {
         return fullRow("status", rowY(rows + 1), text, plain, STATUS_BG, 0, null);
     }
 
-    /** A row of buttons centred under the panel; {@code line} is 0 or 1. */
+    /** A row of buttons centred under the panel; {@code line} is 0 to BUTTON_LINES - 1. */
     public void buttons(int line, List<Button> buttons, List<ElementSpec> out) {
         int[] widths = new int[buttons.size()];
         int total = 0;

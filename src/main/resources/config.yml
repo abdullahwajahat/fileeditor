@@ -1,16 +1,29 @@
 # FileEditor - edit server files from inside the game.
 #
-# Anyone with fileeditor.edit can change any file allowed below, including
-# server.properties, ops.json and other plugins' configs. Only give it to
-# people you would give console access to.
+# This file can only be changed on the server itself (panel, FTP, console
+# machine). It is always hidden from the in-game editor, so nobody can add
+# themselves to the list below from inside the game.
+
+# The ONLY players who can use /files, /fe and /fileeditor. Everyone else,
+# operators included, is refused and doesn't even see the commands.
+# Use UUIDs (safest: they never change) or player names, one per line:
+#   allowed-players:
+#     - "069a79f4-44e9-4726-a5be-fca90e38aaf5"
+#     - "Notch"
+# Anyone listed can change any file allowed below, including server.properties,
+# ops.json and other plugins' files, so only list people you'd trust with the
+# console. After editing this file run /files reload from the console.
+allowed-players: []
 
 files:
   # The folder players can browse, relative to the server folder.
   # "." is the whole server folder; "plugins" limits it to plugin configs.
   root: "."
 
-  # Bigger files are refused. The editor is for configs, not logs or worlds.
-  max-file-size-kb: 512
+  # Bigger files are refused. The editor is for configs and scripts, not logs or worlds.
+  # Any text file can be opened (.yml, .sk, .properties, .json, .txt, .toml, ...);
+  # files that aren't UTF-8 are opened as Latin-1 and saved back the same way.
+  max-file-size-kb: 1024
 
   # Paths matching these are hidden and can't be opened, renamed or deleted.
   # Paths are relative to root and use "/". "*" matches inside one folder,
@@ -71,10 +84,11 @@ screen:
 
 # After saving a file that matches "path", the editor shows a Reload button that
 # runs "command" as the player who saved (so their permissions apply).
-# {file} is replaced with the saved file's path. Earlier entries win.
+# {file} is replaced with the saved file's path and {name} with its name
+# without the extension. Earlier entries win.
 after-save:
-  - path: "plugins/FileEditor/config.yml"
-    command: "files reload"
+  - path: "plugins/Skript/scripts/**"
+    command: "sk reload {name}"
   - path: "plugins/Essentials/**"
     command: "essentials reload"
   - path: "plugins/LuckPerms/**"

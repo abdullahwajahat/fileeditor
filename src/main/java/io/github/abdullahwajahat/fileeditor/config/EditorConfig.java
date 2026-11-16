@@ -3,11 +3,14 @@ package io.github.abdullahwajahat.fileeditor.config;
 import io.github.abdullahwajahat.fileeditor.files.Glob;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import org.bukkit.configuration.file.FileConfiguration;
 
 /** Values from config.yml, read once on enable and on /files reload. */
 public record EditorConfig(
+        List<String> allowedPlayers,
         String root,
         long maxFileBytes,
         List<String> blocked,
@@ -30,20 +33,45 @@ public record EditorConfig(
     public record AfterSave(Glob glob, String command) {
     }
 
-    /** The after-save command for a file, with {file} filled in, or null. */
+    /**
+     * Whether this player may use FileEditor at all. Entries in allowed-players
+     * are UUIDs or player names; UUIDs are safer because names can change.
+     */
+    public boolean isAllowed(UUID id, String name) {
+        String uuid = id.toString().toLowerCase(Locale.ROOT);
+        String lowerName = name.toLowerCase(Locale.ROOT);
+        for (String entry : allowedPlayers) {
+            if (entry.equals(uuid) || entry.equals(lowerName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The after-save command for a file, with {file} and {name} filled in, or null. */
     public String afterSaveCommand(String relativePath) {
+        String fileName = relativePath.substring(relativePath.lastIndexOf('/') + 1);
+        int dot = fileName.lastIndexOf('.');
+        String name = dot > 0 ? fileName.substring(0, dot) : fileName;
         for (AfterSave rule : afterSave) {
             if (rule.glob().matches(relativePath, false)) {
-                return rule.command().replace("{file}", relativePath);
+                return rule.command().replace("{file}", relativePath).replace("{name}", name);
             }
         }
         return null;
     }
 
     public static EditorConfig load(FileConfiguration c) {
+        List<String> allowed = new ArrayList<>();
+        for (String entry : c.getStringList("allowed-players")) {
+            if (entry != null && !entry.isBlank()) {
+                allowed.add(entry.strip().toLowerCase(Locale.ROOT));
+            }
+        }
         return new EditorConfig(
+                List.copyOf(allowed),
                 c.getString("files.root", "."),
-                Math.max(1, c.getLong("files.max-file-size-kb", 512)) * 1024L,
+                Math.max(1, c.getLong("files.max-file-size-kb", 1024)) * 1024L,
                 List.copyOf(c.getStringList("files.blocked")),
                 List.copyOf(c.getStringList("files.read-only")),
                 c.getBoolean("backups.enabled", true),

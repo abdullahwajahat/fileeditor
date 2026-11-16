@@ -16,6 +16,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.entity.Player;
 
@@ -23,6 +24,8 @@ import org.bukkit.entity.Player;
  * /files                 open the screen (or bring it back in front of you)
  * /files &lt;path&gt;          open a folder or file directly
  * /files close|recenter|cancel|reload
+ *
+ * <p>Only players in allowed-players may use any of it; the console may reload.
  */
 public final class FilesCommand implements TabExecutor {
     private static final List<String> SUBCOMMANDS = List.of("close", "recenter", "cancel", "reload");
@@ -37,21 +40,22 @@ public final class FilesCommand implements TabExecutor {
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String sub = args.length == 1 ? args[0].toLowerCase(Locale.ROOT) : "";
 
-        if (sub.equals("reload")) {
-            if (!sender.hasPermission("fileeditor.admin")) {
-                sender.sendMessage(Component.text("You can't do that.", NamedTextColor.RED));
-                return true;
-            }
+        if (sub.equals("reload") && (sender instanceof ConsoleCommandSender || plugin.isAllowed(sender))) {
             plugin.sessions().closeAll();
             String error = plugin.reloadSettings();
             sender.sendMessage(error == null
-                    ? Component.text("FileEditor config reloaded. Open screens were closed.", NamedTextColor.GREEN)
+                    ? Component.text("FileEditor config reloaded (" + plugin.editorConfig().allowedPlayers().size()
+                            + " allowed players). Open screens were closed.", NamedTextColor.GREEN)
                     : Component.text("Reload failed: " + error, NamedTextColor.RED));
             return true;
         }
 
         if (!(sender instanceof Player player)) {
-            sender.sendMessage("Only players can use the file editor screen.");
+            sender.sendMessage("The console can only use /files reload.");
+            return true;
+        }
+        if (!plugin.isAllowed(player)) {
+            player.sendMessage(Component.text("You are not allowed to use FileEditor.", NamedTextColor.RED));
             return true;
         }
         if (plugin.files() == null) {
@@ -89,7 +93,7 @@ public final class FilesCommand implements TabExecutor {
                 existing.recenter();
             } else {
                 EditorSession session = plugin.sessions().getOrCreate(player);
-                session.info("Look at something and click. Scroll your hotbar to scroll. Double-sneak to re-centre.");
+                session.info("Aim and click. Scroll the hotbar to scroll. Double-sneak to re-centre.");
                 session.show(new BrowserView(session, plugin.files().root()));
             }
             return true;
@@ -130,7 +134,7 @@ public final class FilesCommand implements TabExecutor {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (args.length != 1 || plugin.files() == null) {
+        if (args.length != 1 || plugin.files() == null || !plugin.isAllowed(sender)) {
             return List.of();
         }
         String typed = args[0].replace('\\', '/');

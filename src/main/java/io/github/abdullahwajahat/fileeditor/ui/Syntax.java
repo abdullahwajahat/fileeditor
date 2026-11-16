@@ -19,7 +19,7 @@ public final class Syntax {
     private static final TextColor PUNCT = NamedTextColor.DARK_GRAY;
     private static final TextColor TEXT = NamedTextColor.WHITE;
 
-    public enum Kind { YAML, PROPERTIES, JSON, PLAIN }
+    public enum Kind { YAML, PROPERTIES, JSON, SKRIPT, PLAIN }
 
     private Syntax() {
     }
@@ -30,13 +30,27 @@ public final class Syntax {
             return Kind.YAML;
         }
         if (n.endsWith(".properties") || n.endsWith(".toml") || n.endsWith(".conf") || n.endsWith(".cfg")
-                || n.endsWith(".ini")) {
+                || n.endsWith(".ini") || n.endsWith(".env") || n.endsWith(".lang")) {
             return Kind.PROPERTIES;
         }
-        if (n.endsWith(".json") || n.endsWith(".json5") || n.endsWith(".mcmeta")) {
+        if (n.endsWith(".json") || n.endsWith(".json5") || n.endsWith(".jsonc") || n.endsWith(".mcmeta")) {
             return Kind.JSON;
         }
+        if (n.endsWith(".sk")) {
+            return Kind.SKRIPT;
+        }
         return Kind.PLAIN;
+    }
+
+    /** Colour for a file name in the browser, by type. */
+    public static TextColor fileColor(String fileName) {
+        return switch (kindOf(fileName)) {
+            case YAML -> NamedTextColor.AQUA;
+            case PROPERTIES -> NamedTextColor.LIGHT_PURPLE;
+            case JSON -> NamedTextColor.GOLD;
+            case SKRIPT -> NamedTextColor.GREEN;
+            case PLAIN -> TEXT;
+        };
     }
 
     public static Component highlight(String line, Kind kind) {
@@ -44,8 +58,73 @@ public final class Syntax {
             case YAML -> keyValue(line, ':', "#");
             case PROPERTIES -> properties(line);
             case JSON -> json(line);
+            case SKRIPT -> skript(line);
             case PLAIN -> Component.text(line, TEXT);
         };
+    }
+
+    /**
+     * Skript: comments grey, section lines ending in ":" (events, commands,
+     * trigger:, if ...:) gold, "strings" green and {variables} aqua.
+     */
+    private static Component skript(String line) {
+        String trimmed = line.stripLeading();
+        if (trimmed.startsWith("#")) {
+            return Component.text(line, COMMENT);
+        }
+        int comment = skriptComment(line);
+        String code = comment >= 0 ? line.substring(0, comment) : line;
+        TextColor base = code.stripTrailing().endsWith(":") ? NamedTextColor.GOLD : TEXT;
+        TextComponent.Builder b = Component.text();
+        StringBuilder plain = new StringBuilder();
+        int i = 0;
+        while (i < code.length()) {
+            char c = code.charAt(i);
+            if (c == '"' || c == '{') {
+                char close = c == '"' ? '"' : '}';
+                int end = code.indexOf(close, i + 1);
+                end = end < 0 ? code.length() : end + 1;
+                if (!plain.isEmpty()) {
+                    b.append(Component.text(plain.toString(), base));
+                    plain.setLength(0);
+                }
+                b.append(Component.text(code.substring(i, end), c == '"' ? NamedTextColor.GREEN : KEY));
+                i = end;
+            } else {
+                plain.append(c);
+                i++;
+            }
+        }
+        if (!plain.isEmpty()) {
+            b.append(Component.text(plain.toString(), base));
+        }
+        if (comment >= 0) {
+            b.append(Component.text(line.substring(comment), COMMENT));
+        }
+        return b.build();
+    }
+
+    /** Index of a "#" comment outside strings and variables ("##" is an escaped #), or -1. */
+    private static int skriptComment(String line) {
+        boolean inString = false;
+        int braces = 0;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '"') {
+                inString = !inString;
+            } else if (!inString && c == '{') {
+                braces++;
+            } else if (!inString && c == '}' && braces > 0) {
+                braces--;
+            } else if (!inString && braces == 0 && c == '#') {
+                if (i + 1 < line.length() && line.charAt(i + 1) == '#') {
+                    i++;
+                } else {
+                    return i;
+                }
+            }
+        }
+        return -1;
     }
 
     private static Component properties(String line) {

@@ -1,5 +1,6 @@
 package io.github.abdullahwajahat.fileeditor;
 
+import io.github.abdullahwajahat.fileeditor.command.AccessListener;
 import io.github.abdullahwajahat.fileeditor.command.FilesCommand;
 import io.github.abdullahwajahat.fileeditor.config.EditorConfig;
 import io.github.abdullahwajahat.fileeditor.files.FileAccess;
@@ -10,6 +11,7 @@ import java.nio.file.Path;
 import java.util.Objects;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -19,8 +21,8 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /**
- * Lets trusted players browse and edit server files on a floating screen of
- * text displays, without leaving the game.
+ * Lets the players listed in config.yml browse and edit server files on a
+ * floating screen of text displays, without leaving the game.
  */
 public final class FileEditorPlugin extends JavaPlugin {
     private EditorConfig editorConfig;
@@ -40,10 +42,11 @@ public final class FileEditorPlugin extends JavaPlugin {
         sessions = new SessionManager(this);
         getServer().getPluginManager().registerEvents(new InputListener(this), this);
 
-        FilesCommand command = new FilesCommand(this);
         PluginCommand files = Objects.requireNonNull(getCommand("files"), "files command missing from plugin.yml");
+        FilesCommand command = new FilesCommand(this);
         files.setExecutor(command);
         files.setTabCompleter(command);
+        getServer().getPluginManager().registerEvents(new AccessListener(this, files), this);
 
         getServer().getScheduler().runTaskTimer(this, sessions::tick, 1L, 1L);
 
@@ -61,10 +64,21 @@ public final class FileEditorPlugin extends JavaPlugin {
         }
     }
 
-    /** Re-reads config.yml. Returns an error message, or null if it worked. */
+    /**
+     * Re-reads config.yml and refreshes everyone's command list (so the
+     * commands appear or disappear for players added or removed). Returns an
+     * error message, or null if it worked.
+     */
     public String reloadSettings() {
         reloadConfig();
         editorConfig = EditorConfig.load(getConfig());
+        if (editorConfig.allowedPlayers().isEmpty()) {
+            getLogger().warning("No one can use FileEditor yet: add player UUIDs or names to "
+                    + "allowed-players in plugins/FileEditor/config.yml, then run /files reload from the console.");
+        }
+        for (Player player : getServer().getOnlinePlayers()) {
+            player.updateCommands();
+        }
         try {
             Path serverDir = Path.of("").toAbsolutePath();
             files = new FileAccess(serverDir, editorConfig, getDataFolder().toPath(), getLogger());
@@ -73,6 +87,12 @@ public final class FileEditorPlugin extends JavaPlugin {
             files = null;
             return e.getMessage();
         }
+    }
+
+    /** Only players in allowed-players may use FileEditor. The console may only reload. */
+    public boolean isAllowed(CommandSender sender) {
+        return sender instanceof Player player && editorConfig != null
+                && editorConfig.isAllowed(player.getUniqueId(), player.getName());
     }
 
     public EditorConfig editorConfig() {

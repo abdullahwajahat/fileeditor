@@ -35,7 +35,7 @@ class FileAccessTest {
     }
 
     private FileAccess access(long maxBytes) throws IOException {
-        EditorConfig config = new EditorConfig(".", maxBytes,
+        EditorConfig config = new EditorConfig(List.of(), ".", maxBytes,
                 List.of("**/*.jar", "libraries/**"), List.of("logs/**"),
                 true, 14, 16, 2, 100, true, 80, 2.5, 0.4f, 400, true, 4.0, List.of());
         return new FileAccess(server, config, data, Logger.getAnonymousLogger());
@@ -85,8 +85,66 @@ class FileAccessTest {
         assertThrows(FileAccessException.class, () -> files.open(files.root().resolve("data.bin")));
         Files.writeString(server.resolve("big.txt"), "x".repeat(2000));
         assertThrows(FileAccessException.class, () -> files.open(files.root().resolve("big.txt")));
-        Files.write(server.resolve("latin1.txt"), new byte[] {(byte) 0xE9, 'a'});
-        assertThrows(FileAccessException.class, () -> files.open(files.root().resolve("latin1.txt")));
+        Files.write(server.resolve("controls.txt"), new byte[] {1, 2, 3, 4, 5, 6, 7, 8, 'a'});
+        assertThrows(FileAccessException.class, () -> files.open(files.root().resolve("controls.txt")));
+    }
+
+    @Test
+    void opensLatin1AndSavesItBackTheSameWay() throws Exception {
+        Path file = server.resolve("old.sk");
+        byte[] original = {'#', ' ', 'c', 'a', 'f', (byte) 0xE9, '\n', 'o', 'n', ' ', 'j', 'o', 'i', 'n', ':', '\n'};
+        Files.write(file, original);
+        TextDocument doc = files.open(files.root().resolve("old.sk"));
+        assertEquals(java.nio.charset.StandardCharsets.ISO_8859_1, doc.charset());
+        assertEquals("# café", doc.line(0));
+        doc.insertLine(2, "  send \"hi\"");
+        files.save(doc, "tester", false);
+        byte[] saved = Files.readAllBytes(file);
+        assertEquals((byte) 0xE9, saved[5]);
+        assertEquals("# café\non join:\n  send \"hi\"\n", new String(saved, java.nio.charset.StandardCharsets.ISO_8859_1));
+
+        doc.setLine(0, "emoji 😀");
+        assertThrows(FileAccessException.class, () -> files.save(doc, "tester", false));
+    }
+
+    @Test
+    void opensUtf16WithByteOrderMark() throws Exception {
+        Path file = server.resolve("wide.txt");
+        byte[] text = "a: 1\nb: 2\n".getBytes(java.nio.charset.StandardCharsets.UTF_16LE);
+        byte[] withBom = new byte[text.length + 2];
+        withBom[0] = (byte) 0xFF;
+        withBom[1] = (byte) 0xFE;
+        System.arraycopy(text, 0, withBom, 2, text.length);
+        Files.write(file, withBom);
+        TextDocument doc = files.open(files.root().resolve("wide.txt"));
+        assertEquals("b: 2", doc.line(1));
+        doc.setLine(1, "b: 3");
+        files.save(doc, "tester", false);
+        byte[] saved = Files.readAllBytes(file);
+        assertEquals((byte) 0xFF, saved[0]);
+        assertEquals((byte) 0xFE, saved[1]);
+        assertEquals("a: 1\nb: 3\n", new String(saved, 2, saved.length - 2, java.nio.charset.StandardCharsets.UTF_16LE));
+    }
+
+    @Test
+    void ownConfigIsAlwaysHidden() throws Exception {
+        Files.writeString(data.resolve("config.yml"), "allowed-players: []\n");
+        List<String> names = files.list(files.root().resolve("plugins/FileEditor")).stream()
+                .map(FileAccess.Entry::name).toList();
+        assertFalse(names.contains("config.yml"));
+        assertThrows(FileAccessException.class, () -> files.resolve("plugins/FileEditor/config.yml"));
+        assertThrows(FileAccessException.class,
+                () -> files.open(files.root().resolve("plugins/FileEditor/config.yml")));
+        assertThrows(FileAccessException.class,
+                () -> files.createBlank(files.root().resolve("plugins/FileEditor/config.yml")));
+        // A copy or rename can't land on it either; a config.yml elsewhere is fine.
+        Path other = files.root().resolve("plugins/FileEditor/x.yml");
+        Files.writeString(other, "a: 1\n");
+        assertThrows(FileAccessException.class, () -> files.copy(other, "config.yml", "t"));
+        assertThrows(FileAccessException.class, () -> files.rename(other, "config.yml", "t"));
+        Files.writeString(server.resolve("y.yml"), "a: 1\n");
+        files.copy(files.root().resolve("y.yml"), "config.yml", "t");
+        assertTrue(Files.exists(server.resolve("config.yml")));
     }
 
     @Test

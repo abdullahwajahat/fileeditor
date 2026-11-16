@@ -5,24 +5,11 @@ api-version: '${apiVersion}'
 description: Browse and edit server files from inside the game on a floating screen.
 author: abdullahwajahat
 
+# Access is not controlled by permissions. Only players listed under
+# allowed-players in plugins/FileEditor/config.yml can use these commands,
+# and the commands are hidden from everyone else.
 commands:
   files:
     description: Open the in-game file editor.
     usage: /<command> [path | close | recenter | cancel | reload]
     aliases: [fe, fileeditor]
-    permission: fileeditor.view
-
-permissions:
-  fileeditor.view:
-    description: Open the file browser and read files.
-    default: op
-  fileeditor.edit:
-    description: Change, create and save files.
-    default: op
-    children:
-      fileeditor.view: true
-  fileeditor.admin:
-    description: Reload the FileEditor config.
-    default: op
-    children:
-      fileeditor.edit: true

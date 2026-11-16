@@ -1,5 +1,7 @@
 package io.github.abdullahwajahat.fileeditor.files;
 
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -9,12 +11,13 @@ import java.util.List;
 
 /**
  * An open text file: its lines plus what is needed to write it back the way it
- * was (line separator, final newline, byte order mark).
+ * was (encoding, line separator, final newline, byte order mark).
  */
 public final class TextDocument {
     private final Path path;
     private final String relativePath;
     private final boolean readOnly;
+    private final Charset charset;
     private final String separator;
     private final boolean trailingNewline;
     private final boolean bom;
@@ -23,17 +26,19 @@ public final class TextDocument {
     private final List<String> lines;
     private List<String> savedLines;
     private final Deque<List<String>> history = new ArrayDeque<>();
+    private final Deque<List<String>> redo = new ArrayDeque<>();
 
     private boolean existsOnDisk;
     private long diskModified;
     private long diskSize;
 
-    private TextDocument(Path path, String relativePath, boolean readOnly, String separator,
+    private TextDocument(Path path, String relativePath, boolean readOnly, Charset charset, String separator,
             boolean trailingNewline, boolean bom, List<String> lines, boolean existsOnDisk,
             long diskModified, long diskSize, int historyLimit) {
         this.path = path;
         this.relativePath = relativePath;
         this.readOnly = readOnly;
+        this.charset = charset;
         this.separator = separator;
         this.trailingNewline = trailingNewline;
         this.bom = bom;
@@ -45,9 +50,16 @@ public final class TextDocument {
         this.historyLimit = historyLimit;
     }
 
-    /** Splits file text into lines, remembering its line separator and final newline. */
+    /** Splits UTF-8 file text into lines. */
     public static TextDocument parse(Path path, String relativePath, String content, boolean readOnly,
             long diskModified, long diskSize, int historyLimit) {
+        return parse(path, relativePath, content, StandardCharsets.UTF_8, readOnly, diskModified, diskSize,
+                historyLimit);
+    }
+
+    /** Splits file text into lines, remembering its encoding, line separator and final newline. */
+    public static TextDocument parse(Path path, String relativePath, String content, Charset charset,
+            boolean readOnly, long diskModified, long diskSize, int historyLimit) {
         boolean bom = content.startsWith("﻿");
         if (bom) {
             content = content.substring(1);
@@ -59,18 +71,25 @@ public final class TextDocument {
             text = text.substring(0, text.length() - 1);
         }
         List<String> lines = new ArrayList<>(Arrays.asList(text.split("\n", -1)));
-        return new TextDocument(path, relativePath, readOnly, separator, trailing, bom, lines,
+        return new TextDocument(path, relativePath, readOnly, charset, separator, trailing, bom, lines,
                 true, diskModified, diskSize, historyLimit);
     }
 
-    /** A file that does not exist yet; it is created on the first save. */
-    public static TextDocument blank(Path path, String relativePath, int historyLimit) {
-        List<String> lines = new ArrayList<>();
-        lines.add("");
-        return new TextDocument(path, relativePath, false, "\n", true, false, lines, false, 0L, 0L,
-                historyLimit);
+    /** A UTF-8 file that does not exist yet, starting with {@code initial}; it is created on the first save. */
+    public static TextDocument blank(Path path, String relativePath, List<String> initial, int historyLimit) {
+        List<String> lines = new ArrayList<>(initial);
+        if (lines.isEmpty()) {
+            lines.add("");
+        }
+        return new TextDocument(path, relativePath, false, StandardCharsets.UTF_8, "\n", true, false, lines,
+                false, 0L, 0L, historyLimit);
     }
 
+    public static TextDocument blank(Path path, String relativePath, int historyLimit) {
+        return blank(path, relativePath, List.of(""), historyLimit);
+    }
+
+    /** The file text with its original separator, final newline and BOM (not yet encoded). */
     public String serialize() {
         String body = String.join(separator, lines) + (trailingNewline ? separator : "");
         return bom ? "﻿" + body : body;
@@ -88,12 +107,25 @@ public final class TextDocument {
         return readOnly;
     }
 
+    public Charset charset() {
+        return charset;
+    }
+
     public int lineCount() {
         return lines.size();
     }
 
     public String line(int index) {
         return lines.get(index);
+    }
+
+    public List<String> lines(int start, int count) {
+        return List.copyOf(lines.subList(start, Math.min(lines.size(), start + count)));
+    }
+
+    /** A copy of every line, for scanning (indent style, search). */
+    public List<String> allLines() {
+        return List.copyOf(lines);
     }
 
     public boolean dirty() {
@@ -140,12 +172,12 @@ public final class TextDocument {
         }
     }
 
-    public List<String> lines(int start, int count) {
-        return List.copyOf(lines.subList(start, Math.min(lines.size(), start + count)));
-    }
-
     public boolean canUndo() {
         return !history.isEmpty();
+    }
+
+    public boolean canRedo() {
+        return !redo.isEmpty();
     }
 
     public boolean undo() {
@@ -153,8 +185,18 @@ public final class TextDocument {
         if (previous == null) {
             return false;
         }
-        lines.clear();
-        lines.addAll(previous);
+        redo.addLast(List.copyOf(lines));
+        restore(previous);
+        return true;
+    }
+
+    public boolean redo() {
+        List<String> next = redo.pollLast();
+        if (next == null) {
+            return false;
+        }
+        history.addLast(List.copyOf(lines));
+        restore(next);
         return true;
     }
 
@@ -170,10 +212,17 @@ public final class TextDocument {
         return savedLines.size();
     }
 
+    private void restore(List<String> snapshot) {
+        lines.clear();
+        lines.addAll(snapshot);
+    }
+
+    /** Remembers the current text for Undo; any new change forgets what Redo could bring back. */
     private void snapshot() {
         history.addLast(List.copyOf(lines));
         while (history.size() > historyLimit) {
             history.removeFirst();
         }
+        redo.clear();
     }
 }

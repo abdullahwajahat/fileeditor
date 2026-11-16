@@ -36,6 +36,7 @@ public final class EditorSession {
     private NamedTextColor statusColor = NamedTextColor.GRAY;
     private volatile Consumer<String> pendingInput;
     private BookEdit bookEdit;
+    private List<String> clipboard = List.of();
     private long lastClick;
     private long lastSneak;
 
@@ -62,8 +63,18 @@ public final class EditorSession {
         return plugin.editorConfig();
     }
 
+    /** Everyone in allowed-players can edit; nobody else ever gets a session. */
     public boolean canEdit() {
-        return player.hasPermission("fileeditor.edit");
+        return plugin.isAllowed(player);
+    }
+
+    /** Lines copied or cut with Copy/Cut, kept while the screen is open (also across files). */
+    public List<String> clipboard() {
+        return clipboard;
+    }
+
+    public void setClipboard(List<String> lines) {
+        clipboard = List.copyOf(lines);
     }
 
     public Layout layout() {
