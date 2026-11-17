@@ -35,6 +35,9 @@ public final class EditorSession {
     private String statusText = "";
     private NamedTextColor statusColor = NamedTextColor.GRAY;
     private volatile Consumer<String> pendingInput;
+    /** The last chat message taken as an answer, so the second chat event for it is hidden too. */
+    private String claimedText;
+    private long claimedAt;
     private BookEdit bookEdit;
     private List<String> clipboard = List.of();
     private long lastClick;
@@ -207,13 +210,38 @@ public final class EditorSession {
         player.sendMessage(actions);
     }
 
-    /** Runs on the main thread with the player's chat message. */
-    public void submitInput(String text) {
+    /**
+     * Called by both chat events (off the main thread) for every message the
+     * player sends. Returns true if the message answers a prompt, in which case
+     * the caller must cancel the event so no other plugin (Discord bridges,
+     * chat loggers) shows or relays it.
+     *
+     * <p>Paper fires the old AsyncPlayerChatEvent and then the new AsyncChatEvent
+     * for the same message. The first one to arrive takes the answer; the second
+     * recognises the same text and is cancelled too, without using it twice.
+     */
+    public synchronized boolean claimChat(String text) {
+        long now = System.currentTimeMillis();
+        if (claimedText != null && now - claimedAt < 2000 && claimedText.equals(text)) {
+            claimedText = null;
+            return true;
+        }
         Consumer<String> handler = pendingInput;
         if (handler == null) {
-            return;
+            return false;
         }
         pendingInput = null;
+        claimedText = text;
+        claimedAt = now;
+        plugin.getServer().getScheduler().runTask(plugin, () -> deliverInput(handler, text));
+        return true;
+    }
+
+    /** Runs on the main thread with the player's answer. */
+    private void deliverInput(Consumer<String> handler, String text) {
+        if (plugin.sessions().get(player) != this) {
+            return;
+        }
         try {
             handler.accept(text);
         } catch (RuntimeException e) {

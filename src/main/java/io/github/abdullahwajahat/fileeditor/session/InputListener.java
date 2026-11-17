@@ -120,20 +120,42 @@ public final class InputListener implements Listener {
         }
     }
 
-    /** Runs off the main thread; the message is handed to the main thread. */
+    /**
+     * Answers to chat prompts must never reach other players or other plugins
+     * (Discord bridges such as DiscordSRV, chat loggers). Paper fires the old
+     * AsyncPlayerChatEvent first and the new AsyncChatEvent after it, and many
+     * bridges listen to the old one, so the answer is cancelled in both, at the
+     * earliest priority, before any other plugin sees it.
+     */
+    @SuppressWarnings("deprecation")
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onLegacyChat(org.bukkit.event.player.AsyncPlayerChatEvent event) {
+        EditorSession session = session(event.getPlayer());
+        if (session != null && session.claimChat(event.getMessage())) {
+            event.setCancelled(true);
+            try {
+                event.getRecipients().clear();
+            } catch (UnsupportedOperationException ignored) {
+                // Some forks make the set read-only; cancelling is what matters.
+            }
+        }
+    }
+
     @EventHandler(priority = EventPriority.LOWEST)
     public void onChat(AsyncChatEvent event) {
         EditorSession session = session(event.getPlayer());
-        if (session == null || !session.awaitingInput()) {
+        if (session == null) {
             return;
         }
-        event.setCancelled(true);
         String text = PlainTextComponentSerializer.plainText().serialize(event.originalMessage());
-        plugin.getServer().getScheduler().runTask(plugin, () -> {
-            if (plugin.sessions().get(event.getPlayer()) == session) {
-                session.submitInput(text);
+        if (session.claimChat(text)) {
+            event.setCancelled(true);
+            try {
+                event.viewers().clear();
+            } catch (UnsupportedOperationException ignored) {
+                // Read-only on some forks; cancelling is what matters.
             }
-        });
+        }
     }
 
     // ---- the editor's Book and Quill ----
