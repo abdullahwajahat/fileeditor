@@ -68,13 +68,13 @@ class FileAccessTest {
     }
 
     @Test
-    void hidesBlockedEntries() throws Exception {
+    void listsEveryFileButHidesBlockedFolders() throws Exception {
         Files.writeString(server.resolve("paper.jar"), "x");
         Files.createDirectories(server.resolve("libraries/a"));
         Files.writeString(server.resolve("ops.json"), "[]");
         List<String> names = files.list(files.root()).stream().map(FileAccess.Entry::name).toList();
         assertTrue(names.contains("ops.json"));
-        assertFalse(names.contains("paper.jar"));
+        assertTrue(names.contains("paper.jar"));
         assertFalse(names.contains("libraries"));
         assertThrows(FileAccessException.class, () -> files.open(files.root().resolve("paper.jar")));
     }
@@ -231,6 +231,81 @@ class FileAccessTest {
         assertTrue(Files.isDirectory(folder));
         assertThrows(FileAccessException.class, () -> files.createFolder(files.root(), "notes", "tester"));
         assertThrows(FileAccessException.class, () -> files.createFolder(files.root(), "a/b", "tester"));
+    }
+
+    @Test
+    void isSupportedAgreesWithOpen() throws Exception {
+        Files.writeString(server.resolve("ok.yml"), "a: 1\n");
+        Files.writeString(server.resolve("empty.txt"), "");
+        Files.write(server.resolve("latin1.sk"), new byte[] {'c', 'a', 'f', (byte) 0xE9, '\n'});
+        Files.write(server.resolve("badutf16.txt"), new byte[] {(byte) 0xFF, (byte) 0xFE, 0x00, (byte) 0xD8, 'a', 0});
+        Files.write(server.resolve("data.bin"), new byte[] {1, 0, 2});
+        Files.writeString(server.resolve("big.txt"), "x".repeat(2000));
+        Files.writeString(server.resolve("text.jar"), "plain text");
+        List<String> openable = List.of("ok.yml", "empty.txt", "latin1.sk");
+        for (FileAccess.Entry e : files.list(files.root())) {
+            if (e.directory()) {
+                continue;
+            }
+            boolean opens;
+            try {
+                files.open(e.path());
+                opens = true;
+            } catch (FileAccessException ex) {
+                opens = false;
+            }
+            assertEquals(openable.contains(e.name()), opens, e.name());
+            assertEquals(opens, files.isSupported(e.path()), e.name());
+        }
+        // The probe only reads the start of a file; a character cut in half there must not matter.
+        FileAccess roomy = access(1 << 20);
+        Files.writeString(server.resolve("long.txt"), "x".repeat(8191) + "é and more text");
+        assertTrue(roomy.isSupported(roomy.root().resolve("long.txt")));
+        assertFalse(files.isSupported(files.root().resolve("plugins")));
+        assertFalse(files.isSupported(files.root().resolve("missing.txt")));
+    }
+
+    @Test
+    void unsupportedFilesCanBeRenamedAndDeleted() throws Exception {
+        Files.write(server.resolve("old.jar"), new byte[] {'P', 'K', 0, 1});
+        Path jar = files.rename(files.root().resolve("old.jar"), "new.jar", "tester");
+        jar = files.rename(jar, "new.jar.disabled", "tester");
+        jar = files.rename(jar, "back.jar", "tester");
+        Path trashed = files.trash(jar, "tester");
+        assertFalse(Files.exists(jar));
+        assertTrue(Files.exists(trashed));
+
+        // Protected places stay protected: blocked folders, read-only files and the own config.
+        Files.createDirectories(server.resolve("libraries/a"));
+        Files.writeString(server.resolve("libraries/a/x.jar"), "x");
+        Files.createDirectories(server.resolve("logs"));
+        Files.write(server.resolve("logs/old.log.gz"), new byte[] {1, 0});
+        Files.writeString(data.resolve("config.yml"), "allowed-players: []\n");
+        for (String path : List.of("libraries/a/x.jar", "logs/old.log.gz", "plugins/FileEditor/config.yml")) {
+            Path file = files.root().resolve(path);
+            assertThrows(FileAccessException.class, () -> files.trash(file, "tester"), path);
+            assertThrows(FileAccessException.class, () -> files.rename(file, "x.bin", "tester"), path);
+            assertTrue(Files.exists(file), path);
+        }
+        Files.write(data.resolve("evil.bin"), new byte[] {1, 0});
+        Path evil = files.root().resolve("plugins/FileEditor/evil.bin");
+        assertThrows(FileAccessException.class, () -> files.rename(evil, "config.yml", "tester"));
+    }
+
+    @Test
+    void blockedTextCannotBeOpenedByRenamingOrDeletingIt() throws Exception {
+        EditorConfig config = new EditorConfig(List.of(), ".", 1024, List.of("plugins/Secrets/*.yml"), List.of(),
+                true, 14, 16, 2, 100, true, 80, 2.5, 0.4f, 400, true, 4.0, List.of());
+        FileAccess access = new FileAccess(server, config, data, Logger.getAnonymousLogger());
+        Files.createDirectories(server.resolve("plugins/Secrets"));
+        Files.writeString(server.resolve("plugins/Secrets/token.yml"), "token: abc\n");
+        Path secret = access.root().resolve("plugins/Secrets/token.yml");
+        assertFalse(access.isSupported(secret));
+        assertThrows(FileAccessException.class, () -> access.rename(secret, "token.txt", "tester"));
+        Path other = access.rename(secret, "other.yml", "tester");
+        Path trashed = access.trash(other, "tester");
+        assertFalse(access.isSupported(trashed));
+        assertThrows(FileAccessException.class, () -> access.open(trashed));
     }
 
     @Test

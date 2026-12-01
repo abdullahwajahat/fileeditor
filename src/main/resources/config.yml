@@ -25,7 +25,8 @@ files:
   # files that aren't UTF-8 are opened as Latin-1 and saved back the same way.
   max-file-size-kb: 1024
 
-  # Paths matching these are hidden and can't be opened, renamed or deleted.
+  # Files matching these are listed (greyed out) but can't be opened. Folders matching
+  # these are hidden, and nothing in them can be opened, renamed or deleted.
   # Paths are relative to root and use "/". "*" matches inside one folder,
   # "**" matches across folders.
   blocked:

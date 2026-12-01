@@ -49,13 +49,19 @@ can use the plugin until you add someone.
 (or **Open**) to open it. `..` goes up a folder. File names are colored by type: YAML aqua, Skript
 green, JSON gold, properties/TOML purple.
 
+**Shift-click** (sneak and click) selects everything from the first entry you clicked to this one, in
+the order shown. Delete then acts on all of them.
+
+Every file is listed. Files that can't be opened (see below) are greyed out, but you can still select,
+rename and delete them.
+
 | Button | What it does |
 | --- | --- |
 | **New file** | Pick a type (empty, YAML, Skript, JSON, properties, text, Markdown), then type a name. The extension is added for you, and the file starts with a small example. It's created when you click Save |
 | **New folder** | Asks for a name in chat |
 | **Duplicate** | Copies the selected file under a new name (`-copy` is suggested) |
 | **Rename** | Renames the selected file or folder |
-| **Delete** | Click twice. It moves the selection to `plugins/FileEditor/trash/<date-time>/` instead of erasing it |
+| **Delete** | Click twice. It moves everything selected to `plugins/FileEditor/trash/<date-time>/` instead of erasing it |
 
 `/files plugins/Skript/scripts/shop.sk` opens a file directly (Tab-completes paths).
 
@@ -139,8 +145,9 @@ console.** Within that:
 
 - **Sandbox.** Players can't leave `files.root` (default: the server folder). That covers `..` and
   symlinks pointing outside it.
-- **Blocked paths.** These are hidden and can't be opened: jars, world region files, `.dat`/`.db`
-  files, `libraries/`, `versions/` and `cache/`.
+- **Blocked paths.** Blocked files (jars, world region files, `.dat`/`.db` files) are listed but can't be
+  opened, even after being renamed or deleted to the trash. Blocked folders (`libraries/`, `versions/`,
+  `cache/`) are hidden, and nothing in them can be renamed or deleted.
 - **Read-only paths.** `logs/` and the plugin's own backups can be viewed but not saved.
 - **Own config hidden.** `plugins/FileEditor/config.yml` (with the access list) can never be seen or
   changed in game, whatever the config says.

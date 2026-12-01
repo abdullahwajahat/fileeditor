@@ -2,6 +2,7 @@ package io.github.abdullahwajahat.fileeditor.files;
 
 import io.github.abdullahwajahat.fileeditor.config.EditorConfig;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
@@ -58,6 +59,9 @@ public final class FileAccess {
 
     /** Most files and folders a folder may contain for it to be renamed or deleted in one go. */
     private static final int MAX_TREE_ENTRIES = 2000;
+
+    /** How many bytes at the start of a file decide whether it is binary. */
+    private static final int PROBE_BYTES = 8192;
 
     public record Entry(Path path, String name, boolean directory, long size, boolean readOnly) {
     }
@@ -148,7 +152,27 @@ public final class FileAccess {
             return true;
         }
         String rel = relative(path);
-        return !rel.isEmpty() && blocked.matches(rel, directory);
+        if (!rel.isEmpty() && blocked.matches(rel, directory)) {
+            return true;
+        }
+        // A blocked file stays blocked in the trash, where it has a different path.
+        Path full = path.toAbsolutePath().normalize();
+        int original = trashDir.getNameCount() + 1;
+        return full.startsWith(trashDir) && full.getNameCount() > original
+                && blocked.matches(full.subpath(original, full.getNameCount()).toString().replace('\\', '/'),
+                        directory);
+    }
+
+    /** True if any folder above {@code path} is blocked, like libraries/ by default. */
+    private boolean isInBlockedFolder(Path path) {
+        Path folder = path.toAbsolutePath().normalize().getParent();
+        while (folder != null && folder.startsWith(root) && !folder.equals(root)) {
+            if (isBlocked(folder, true)) {
+                return true;
+            }
+            folder = folder.getParent();
+        }
+        return false;
     }
 
     public boolean isReadOnly(Path path) {
@@ -204,8 +228,14 @@ public final class FileAccess {
         if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) {
             throw new FileAccessException("Something called " + name + " already exists there.");
         }
-        if (isBlocked(dest, directory) || isReadOnly(dest, directory)) {
+        // Files that can't be opened may take a blocked name (old.jar to new.jar).
+        boolean blockedName = isBlocked(dest, directory)
+                && (directory || isHidden(dest) || isSupported(target));
+        if (blockedName || isReadOnly(dest, directory)) {
             throw new FileAccessException("That name is blocked or read-only in the FileEditor config.");
+        }
+        if (!directory && isBlocked(target, false) && !isBlocked(dest, false) && hasSupportedContent(target)) {
+            throw new FileAccessException("That file is blocked, so it can't get a name that would let it be opened.");
         }
         try {
             Files.move(target, dest);
@@ -238,8 +268,9 @@ public final class FileAccess {
 
     /**
      * Throws unless {@code target} may be renamed or deleted: it must be inside
-     * root, not root itself, not FileEditor's own data, and neither it nor
-     * anything inside it may be blocked or read-only.
+     * root, not root itself, not FileEditor's own data, and not read-only. A file
+     * may be one that can't be opened (a jar, say) unless it is in a blocked
+     * folder; a folder may not be blocked or hold anything blocked or read-only.
      */
     private void checkMovable(Path target) throws FileAccessException {
         checkInside(target);
@@ -254,7 +285,8 @@ public final class FileAccess {
             throw new FileAccessException("FileEditor's own backups and trash can't be changed here.");
         }
         boolean directory = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS);
-        if (isBlocked(path, directory) || isReadOnly(path, directory)) {
+        boolean locked = directory ? isBlocked(path, true) : isHidden(path) || isInBlockedFolder(path);
+        if (locked || isReadOnly(path, directory)) {
             throw new FileAccessException("That is blocked or read-only in the FileEditor config.");
         }
         if (!directory) {
@@ -278,17 +310,22 @@ public final class FileAccess {
         }
     }
 
-    /** Folders first, then files, both by name. Blocked entries are left out. */
+    /**
+     * Folders first, then files, both by name. Every file is listed, including
+     * ones that can't be opened (see {@link #isSupported}); only blocked folders
+     * and FileEditor's own config.yml are left out.
+     */
     public List<Entry> list(Path dir) throws FileAccessException {
         checkInside(dir);
         if (!Files.isDirectory(dir)) {
             throw new FileAccessException("That folder no longer exists.");
         }
         List<Entry> entries = new ArrayList<>();
+        boolean inBlockedFolder = isBlocked(dir, true) || isInBlockedFolder(dir);
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
             for (Path child : stream) {
                 boolean directory = Files.isDirectory(child);
-                if (isBlocked(child, directory)) {
+                if (directory ? isBlocked(child, true) : isHidden(child) || inBlockedFolder) {
                     continue;
                 }
                 long size = -1;
@@ -312,19 +349,9 @@ public final class FileAccess {
 
     /** Loads a UTF-8 text file. Binary, oversized and non-UTF-8 files are refused. */
     public TextDocument open(Path file) throws FileAccessException {
-        checkInside(file);
-        if (Files.isDirectory(file)) {
-            throw new FileAccessException("That is a folder, not a file.");
-        }
-        if (isBlocked(file, false)) {
-            throw new FileAccessException("That file is blocked in the FileEditor config.");
-        }
+        checkOpenable(file);
         try {
-            long size = Files.size(file);
-            if (size > maxBytes) {
-                throw new FileAccessException("That file is " + formatSize(size) + "; the limit is "
-                        + formatSize(maxBytes) + ".");
-            }
+            checkSize(file);
             byte[] bytes = Files.readAllBytes(file);
             Decoded decoded = decodeText(bytes);
             long modified = Files.getLastModifiedTime(file).toMillis();
@@ -334,6 +361,60 @@ public final class FileAccess {
             throw new FileAccessException("That file no longer exists.");
         } catch (IOException e) {
             throw new FileAccessException("Could not read that file: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Whether {@link #open} would accept this file, decided by the same checks.
+     * Reads at most the first few KB (the whole file only for UTF-16), so it is
+     * cheap enough to run for the rows on screen.
+     */
+    public boolean isSupported(Path file) {
+        try {
+            checkOpenable(file);
+            return hasSupportedContent(file);
+        } catch (FileAccessException e) {
+            return false;
+        }
+    }
+
+    private void checkOpenable(Path file) throws FileAccessException {
+        checkInside(file);
+        if (Files.isDirectory(file)) {
+            throw new FileAccessException("That is a folder, not a file.");
+        }
+        if (isBlocked(file, false)) {
+            throw new FileAccessException("That file is blocked in the FileEditor config.");
+        }
+    }
+
+    private void checkSize(Path file) throws FileAccessException, IOException {
+        long size = Files.size(file);
+        if (size > maxBytes) {
+            throw new FileAccessException("That file is " + formatSize(size) + "; the limit is "
+                    + formatSize(maxBytes) + ".");
+        }
+        // Reading a pipe or device would hang the server.
+        if (!Files.isRegularFile(file)) {
+            throw new FileAccessException("That is not a regular file, so it can't be edited here.");
+        }
+    }
+
+    /** The size and text checks of {@link #open}, without the blocked-path check. */
+    private boolean hasSupportedContent(Path file) {
+        try {
+            checkSize(file);
+            byte[] head;
+            try (InputStream in = Files.newInputStream(file)) {
+                head = in.readNBytes(PROBE_BYTES);
+            }
+            boolean utf16 = head.length >= 2 && ((head[0] & 0xFF) == 0xFF && (head[1] & 0xFF) == 0xFE
+                    || (head[0] & 0xFF) == 0xFE && (head[1] & 0xFF) == 0xFF);
+            // Only UTF-16 is refused for anything past the probed bytes.
+            decodeText(utf16 ? Files.readAllBytes(file) : head);
+            return true;
+        } catch (FileAccessException | IOException e) {
+            return false;
         }
     }
 
@@ -489,7 +570,7 @@ public final class FileAccess {
         if (bytes.length >= 2 && (bytes[0] & 0xFF) == 0xFE && (bytes[1] & 0xFF) == 0xFF) {
             return new Decoded(strictDecode(bytes, StandardCharsets.UTF_16BE, "UTF-16"), StandardCharsets.UTF_16BE);
         }
-        int probe = Math.min(bytes.length, 8192);
+        int probe = Math.min(bytes.length, PROBE_BYTES);
         int control = 0;
         for (int i = 0; i < probe; i++) {
             int b = bytes[i] & 0xFF;

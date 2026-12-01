@@ -150,7 +150,8 @@ public final class FilesCommand implements TabExecutor {
         try {
             Path dir = plugin.files().resolve(folder);
             for (FileAccess.Entry entry : plugin.files().list(dir)) {
-                if (entry.name().toLowerCase(Locale.ROOT).startsWith(prefix) && !entry.name().contains(" ")) {
+                if (entry.name().toLowerCase(Locale.ROOT).startsWith(prefix) && !entry.name().contains(" ")
+                        && !plugin.files().isBlocked(entry.path(), entry.directory())) {
                     out.add(folder + entry.name() + (entry.directory() ? "/" : ""));
                 }
                 if (out.size() >= 50) {
