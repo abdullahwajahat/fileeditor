@@ -545,13 +545,12 @@ public final class EditorView extends View {
     /** Scrolls so {@code line} is visible: just enough, or into the middle when {@code center}. */
     private void reveal(int line, boolean center) {
         Layout layout = session.layout();
-        int max = Math.max(0, doc.lineCount() - layout.rows());
         if (center) {
-            scroll = Math.max(0, Math.min(max, line - layout.rows() / 2));
-        } else if (line < scroll) {
-            scroll = line;
-        } else if (line >= scroll + layout.rows()) {
-            scroll = Math.min(max, line - layout.rows() + 1);
+            scrollTo(line - layout.rows() / 2, layout);
+        } else if (line < target()) {
+            scrollTo(line, layout);
+        } else if (line >= target() + layout.rows()) {
+            scrollTo(line - layout.rows() + 1, layout);
         }
     }
 }

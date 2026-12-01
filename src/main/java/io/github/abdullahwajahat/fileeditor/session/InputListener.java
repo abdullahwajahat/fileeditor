@@ -1,9 +1,12 @@
 package io.github.abdullahwajahat.fileeditor.session;
 
 import io.github.abdullahwajahat.fileeditor.FileEditorPlugin;
+import io.github.abdullahwajahat.fileeditor.ui.Screen;
 import io.papermc.paper.event.player.AsyncChatEvent;
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import java.util.List;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -12,6 +15,7 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -58,7 +62,7 @@ public final class InputListener implements Listener {
         }
         event.setCancelled(true);
         if (event.getHand() != EquipmentSlot.OFF_HAND) {
-            session.click();
+            session.click(event.getAction().isRightClick());
         }
     }
 
@@ -70,7 +74,7 @@ public final class InputListener implements Listener {
         }
         event.setCancelled(true);
         if (event.getHand() == EquipmentSlot.HAND) {
-            session.click();
+            session.click(true);
         }
     }
 
@@ -81,8 +85,26 @@ public final class InputListener implements Listener {
             EditorSession session = session(player);
             if (session != null) {
                 event.setCancelled(true);
-                session.click();
+                session.click(false);
             }
+        }
+    }
+
+    /** Comes before the damage, and also for things that can't be damaged, like the scroll bar's hitbox. */
+    @EventHandler(priority = EventPriority.LOW)
+    public void onPreAttack(PrePlayerAttackEntityEvent event) {
+        EditorSession session = session(event.getPlayer());
+        if (session != null) {
+            event.setCancelled(true);
+            session.click(false);
+        }
+    }
+
+    /** The scroll bar's hitbox is around the player's head; arrows must not stop at it. */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onProjectileHit(ProjectileHitEvent event) {
+        if (event.getHitEntity() instanceof Interaction hit && hit.getScoreboardTags().contains(Screen.TAG)) {
+            event.setCancelled(true);
         }
     }
 
@@ -100,7 +122,11 @@ public final class InputListener implements Listener {
         if (session == null) {
             return;
         }
-        event.setCancelled(true);
+        // Otherwise the slot really moves and is put back when the screen closes. Cancelling
+        // would make the server count a fast scroll's next steps from a slot the client has left.
+        if (session.inBookMode()) {
+            event.setCancelled(true);
+        }
         int delta = event.getNewSlot() - event.getPreviousSlot();
         if (delta > 4) {
             delta -= 9;

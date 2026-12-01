@@ -12,6 +12,7 @@ import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Display;
+import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.plugin.Plugin;
@@ -34,6 +35,8 @@ public final class Screen {
     /** One font pixel of a text display at scale 1 is 1/40 of a block. */
     private static final double BLOCKS_PER_PIXEL = 1.0 / 40.0;
     private static final int LINE_HEIGHT = 10;
+    /** Width and height of the hitbox, in blocks. */
+    private static final float GRIP_SIZE = 2f;
 
     private final Plugin plugin;
     private final Player player;
@@ -55,6 +58,7 @@ public final class Screen {
     private TextDisplay cursor;
     private Vector cursorPos;
     private boolean cursorVisible;
+    private Interaction grip;
 
     private static final class Element {
         ElementSpec spec;
@@ -171,6 +175,44 @@ public final class Screen {
             }
         }
         moveCursor(hit);
+    }
+
+    /** How high on the panel the player is looking, in pixels; null if they look away from it. */
+    public Double pointerY() {
+        double[] hit = pointer();
+        return hit == null ? null : hit[1];
+    }
+
+    /**
+     * Puts an invisible hitbox around the player's head, or takes it away. With their
+     * eyes inside it, every click reaches the server wherever they look, and holding
+     * the right button repeats the click, which is how a drag is noticed.
+     */
+    public void setGrip(boolean on) {
+        if (!on) {
+            if (grip != null) {
+                grip.remove();
+                grip = null;
+            }
+            return;
+        }
+        Location at = player.getEyeLocation().subtract(0, GRIP_SIZE / 2, 0);
+        if (grip != null && grip.isValid() && grip.getWorld() == at.getWorld()) {
+            if (grip.getLocation().distanceSquared(at) > 0.04) {
+                grip.teleport(at);
+            }
+            return;
+        }
+        setGrip(false);
+        grip = at.getWorld().spawn(at, Interaction.class, i -> {
+            i.setPersistent(false);
+            i.setVisibleByDefault(false);
+            i.addScoreboardTag(TAG);
+            i.setInteractionWidth(GRIP_SIZE);
+            i.setInteractionHeight(GRIP_SIZE);
+            i.setResponsive(false);
+        });
+        player.showEntity(plugin, grip);
     }
 
     /** Removes every display. The screen can't be used afterwards. */
@@ -299,6 +341,7 @@ public final class Screen {
     }
 
     private void despawnAll() {
+        setGrip(false);
         for (Element el : elements.values()) {
             if (el.display != null) {
                 el.display.remove();

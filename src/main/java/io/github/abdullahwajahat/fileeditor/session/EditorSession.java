@@ -7,6 +7,7 @@ import io.github.abdullahwajahat.fileeditor.ui.ElementSpec;
 import io.github.abdullahwajahat.fileeditor.ui.FontWidth;
 import io.github.abdullahwajahat.fileeditor.ui.Layout;
 import io.github.abdullahwajahat.fileeditor.ui.Screen;
+import io.github.abdullahwajahat.fileeditor.ui.ScrollBar;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -42,6 +43,10 @@ public final class EditorSession {
     private List<String> clipboard = List.of();
     private long lastClick;
     private long lastSneak;
+    private final ScrollDrag drag = new ScrollDrag();
+    private boolean wasOnBar;
+    /** The hotbar slot to put back when the screen closes; scrolling moves it. */
+    private final int originalSlot;
 
     /** @param typedOnly only takes chat the player's own client sent, and ends if another page is shown */
     private record Prompt(Consumer<String> handler, boolean typedOnly) {
@@ -56,6 +61,7 @@ public final class EditorSession {
         this.player = player;
         EditorConfig c = plugin.editorConfig();
         this.screen = new Screen(plugin, player, c.distance(), c.scale(), c.cursor());
+        this.originalSlot = player.getInventory().getHeldItemSlot();
     }
 
     public Player player() {
@@ -97,6 +103,7 @@ public final class EditorSession {
         if (view != next && prompt != null && prompt.typedOnly()) {
             pendingInput = null;
         }
+        drag.stop();
         view = next;
         render();
     }
@@ -113,12 +120,19 @@ public final class EditorSession {
         } else if (bookEdit != null) {
             text = "Right-click the book in your hand, edit it, then click Done.";
             color = NamedTextColor.AQUA;
+        } else if (drag.active()) {
+            text = drag.held() ? "Scrolling. Let go of the button to stop." : "Scrolling. Click again to let go.";
+            color = NamedTextColor.AQUA;
+        } else if (wasOnBar) {
+            text = "Hold right-click and drag, or left-click to grab and again to let go.";
+            color = NamedTextColor.GRAY;
         } else {
             text = statusText;
             color = statusColor;
         }
         String fitted = FontWidth.fit(" " + text, layout.innerWidth());
         out.add(layout.status(Component.text(fitted, color), fitted));
+        layout.scrollBar(view.scrollBar(layout), drag.active(), out);
         screen.render(out);
     }
 
@@ -141,7 +155,16 @@ public final class EditorSession {
 
     // ---- input from the listener ----
 
-    public void click() {
+    /** A click, or (right button only) the repeat the client sends while it is held. */
+    public void click(boolean right) {
+        Layout layout = layout();
+        ScrollBar bar = view.scrollBar(layout);
+        Double y = screen.pointerY();
+        boolean onBar = y != null && bar.needed() && bookEdit == null && Layout.isScrollBar(screen.hovered());
+        if (drag.press(right, onBar ? bar : null, y == null ? 0 : layout.contentRowAt(y))) {
+            render();
+            return;
+        }
         long now = System.currentTimeMillis();
         if (now - lastClick < CLICK_COOLDOWN_MS) {
             return;
@@ -188,9 +211,33 @@ public final class EditorSession {
             screen.recenter();
         }
         screen.updatePointer();
-        // Last, because the view may close this session.
         if (view != null) {
+            tickScroll();
+            // Last, because the view may close this session.
             view.tick();
+        }
+    }
+
+    /** Follows a drag of the scroll bar and moves the view a step toward where it was scrolled to. */
+    private void tickScroll() {
+        boolean wasDragging = drag.active();
+        drag.tick();
+        Layout layout = layout();
+        Double y = screen.pointerY();
+        if (drag.active()) {
+            ScrollBar bar = view.scrollBar(layout);
+            if (!bar.needed() || bookEdit != null || y == null && !drag.held()) {
+                drag.stop();
+            } else if (y != null) {
+                view.scrollTo(drag.scrollFor(bar, layout.contentRowAt(y)), layout);
+            }
+        }
+        boolean onBar = Layout.isScrollBar(screen.hovered());
+        screen.setGrip(bookEdit == null && (drag.active() || onBar));
+        boolean changed = onBar != wasOnBar || wasDragging != drag.active();
+        wasOnBar = onBar;
+        if (view.glide(layout) || changed) {
+            render();
         }
     }
 
@@ -382,6 +429,7 @@ public final class EditorSession {
         if (bookEdit != null) {
             endBook();
         }
+        player.getInventory().setHeldItemSlot(originalSlot);
         screen.destroy();
     }
 }

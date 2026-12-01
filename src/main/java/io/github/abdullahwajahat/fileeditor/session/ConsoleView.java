@@ -39,6 +39,7 @@ public final class ConsoleView extends View {
         this.plugin = plugin;
         this.log = log;
         refresh();
+        jumpTo(rows.size(), session.layout());
     }
 
     @Override
@@ -47,19 +48,15 @@ public final class ConsoleView extends View {
     }
 
     /** One content row is the input line. */
-    private static int visibleRows(Layout layout) {
+    @Override
+    protected int visibleRows(Layout layout) {
         return layout.rows() - 1;
     }
 
-    private int lastScroll(Layout layout) {
-        return Math.max(0, rows.size() - visibleRows(layout));
-    }
-
     @Override
-    public void scrollBy(int delta, Layout layout) {
-        int last = lastScroll(layout);
-        scroll = Math.max(0, Math.min(last, scroll + delta));
-        following = scroll == last;
+    public void scrollTo(int item, Layout layout) {
+        super.scrollTo(item, layout);
+        following = target() == maxScroll(layout);
     }
 
     /** Takes in new output. Returns false if there was none. */
@@ -80,10 +77,10 @@ public final class ConsoleView extends View {
         int extra = rows.size() - MAX_ROWS;
         if (extra > 0) {
             rows.subList(0, extra).clear();
-            scroll = Math.max(0, scroll - extra);
+            itemsRemovedAbove(extra);
         }
         if (following) {
-            scroll = lastScroll(layout);
+            scrollTo(rows.size(), layout);
         }
         return !added.isEmpty();
     }

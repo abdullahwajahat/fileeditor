@@ -16,7 +16,8 @@ the jar with "Unsupported API version 26.3".
 | The screen | A flat panel of `TextDisplay` entities about 2.5 blocks in front of you. Only you can see them (`setVisibleByDefault(false)` + `showEntity`), and they are never saved to the world. |
 | The cursor | Every tick your line of sight is intersected with the panel's plane. Whatever is under that point lights up, and a yellow `+` marks the spot. |
 | Clicking | Left or right click anywhere. The click is cancelled, so you don't break blocks or hit mobs. |
-| Scrolling | Scroll your hotbar (mouse wheel). The selected slot doesn't change while the screen is open. |
+| Scrolling | Scroll your hotbar (mouse wheel), and the view glides there. The selected slot moves while you scroll and is put back when the screen closes. |
+| Scroll bar | On the right, when there is more than fits. Hold **right-click** on it and drag, or **left-click** to grab it and again to let go (Minecraft doesn't tell the server when the left button is released). Click beside the thumb to jump there. While you're on it, an invisible hitbox only you have is around your head, so holding the button is noticed. |
 | Re-centre | Double-tap sneak, or run `/files` again. The screen also moves in front of you again if you walk more than 4 blocks away. |
 | Typing | Buttons that need text ask for it in chat. Your next chat message is taken as the answer and is not broadcast. |
 

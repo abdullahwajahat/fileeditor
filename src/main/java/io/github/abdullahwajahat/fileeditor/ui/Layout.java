@@ -11,6 +11,10 @@ import net.kyori.adventure.text.format.NamedTextColor;
 public final class Layout {
     public static final int ROW_SPACING = 11;
     private static final int BUTTON_GAP = 4;
+    private static final int BAR_GAP = 2;
+    /** Two spaces plus the pixel of background on each side. */
+    private static final int BAR_WIDTH = 10;
+    private static final String BAR_KEY = "scrollbar";
 
     public static final int TITLE_BG = 0xD0182838;
     public static final int ROW_BG = 0x90000000;
@@ -23,6 +27,10 @@ public final class Layout {
     public static final int BUTTON_HOVER = 0xE0407040;
     public static final int DANGER_BG = 0xD0602020;
     public static final int DANGER_HOVER = 0xE0903030;
+    public static final int TRACK_BG = 0x90202020;
+    public static final int TRACK_HOVER = 0xB0404040;
+    public static final int THUMB_BG = 0xD0707880;
+    public static final int THUMB_HOVER = 0xF0A0B8D0;
 
     private final int width;
     private final int rows;
@@ -74,6 +82,30 @@ public final class Layout {
 
     public ElementSpec status(Component text, String plain) {
         return fullRow("status", rowY(rows + 1), text, plain, STATUS_BG, 0, null);
+    }
+
+    /** The scroll bar, right of the content rows. Adds nothing if there is nothing to scroll. */
+    public void scrollBar(ScrollBar bar, boolean dragging, List<ElementSpec> out) {
+        if (!bar.needed()) {
+            return;
+        }
+        double x = width / 2.0 + 1 + BAR_GAP + BAR_WIDTH / 2.0;
+        for (int i = 0; i < bar.rows(); i++) {
+            boolean thumb = bar.onThumb(i);
+            int background = thumb ? (dragging ? THUMB_HOVER : THUMB_BG) : TRACK_BG;
+            // Clicks on it are handled by the session, which also knows about dragging.
+            out.add(new ElementSpec(BAR_KEY + i, x, rowY(i + 1), Component.text("  "), BAR_WIDTH,
+                    background, thumb ? THUMB_HOVER : TRACK_HOVER, () -> { }));
+        }
+    }
+
+    public static boolean isScrollBar(ElementSpec element) {
+        return element != null && element.key().startsWith(BAR_KEY);
+    }
+
+    /** Which content row the height {@code y} is at, counted from the top; may be outside them. */
+    public double contentRowAt(double y) {
+        return (rowY(0) - y) / ROW_SPACING;
     }
 
     /** A row of buttons centred under the panel; {@code line} is 0 to BUTTON_LINES - 1. */
