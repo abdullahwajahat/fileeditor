@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "io.github.abdullahwajahat"
-version = "0.3.0-SNAPSHOT"
+version = "1.0"
 
 // Same Paper release as the AntiCheat plugin. Servers older than this refuse the jar
 // with "Unsupported API version 26.3".
