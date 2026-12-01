@@ -6,11 +6,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/**
- * The last lines the console printed, so the console page can show what happened
- * before it was opened. Any thread may add lines. Holds a limited number, so a
- * flood of log messages can't use up memory.
- */
+/** The last lines the console printed, so the console page can show what happened before it was opened. */
 public final class ConsoleLog {
     static final int MAX_LINES = 1000;
     static final int MAX_LENGTH = 1000;
@@ -36,7 +32,6 @@ public final class ConsoleLog {
         }
     }
 
-    /** Lines after number {@code seen} that are still held, oldest first. */
     public synchronized List<Line> since(long seen) {
         List<Line> out = new ArrayList<>();
         if (seen < last) {
@@ -49,7 +44,6 @@ public final class ConsoleLog {
         return out;
     }
 
-    /** Plain text: no terminal or Minecraft colour codes, and not endlessly long. */
     static String clean(String line) {
         String text = line.length() > MAX_LENGTH * 2 ? line.substring(0, MAX_LENGTH * 2) : line;
         text = COLOR.matcher(ANSI.matcher(text).replaceAll("")).replaceAll("");

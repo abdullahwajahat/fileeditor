@@ -23,6 +23,9 @@ class EditorConfigTest {
         assertEquals("sk reload shop", config.afterSaveCommand("plugins/Skript/scripts/shop.sk"));
         assertEquals("say saved plugins/Foo/a.yml", config.afterSaveCommand("plugins/Foo/a.yml"));
         assertNull(config.afterSaveCommand("server.properties"));
+        for (String sneaky : List.of("plugins/Skript/scripts/a b.sk", "plugins/Skript/scripts/a;op me.sk", "plugins/a\nb")) {
+            assertNull(config.afterSaveCommand(sneaky));
+        }
     }
 
     @Test

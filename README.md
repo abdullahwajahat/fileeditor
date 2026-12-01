@@ -42,10 +42,18 @@ FileEditor's own `config.yml` is **always hidden** in the editor and can't be op
 over or renamed onto, so nobody can add themselves from in game. The list starts empty, so nobody
 can use the plugin until you add someone.
 
+A name is tied to the first account that joins with it (saved in `owners.txt`), so someone who takes the
+name after a rename doesn't become an owner. UUIDs avoid the question.
+
+**Offline mode:** with `online-mode=false`, anyone can join as anyone, so FileEditor turns itself off. If a
+proxy or login plugin checks accounts for you, set `allow-offline-mode: true`.
+
 ### Giving access in game
 
-Owners can let others in with `/files access add <player>` and take it away with `/files access remove
-<player>`. The player must be online or have joined before. Players given access can use everything
+Owners can let others in with `/files access add <player>`, then typing back the code they're shown, so
+nobody can make an owner do it by accident. `/files access remove <player>` takes it away. Players given
+access only reach the folders under `granted-folders` (none by default), and can only rename or delete text
+files there. The player must be online or have joined before. Players given access can use everything
 else, but **can't give or take access**; neither can the console. Taking access away closes their screen
 at once, and unsaved changes are lost.
 
@@ -182,8 +190,15 @@ would trust with the console.** Within that:
   opened, even after being renamed or deleted to the trash. Blocked folders (`libraries/`, `versions/`,
   `cache/`) are hidden, and nothing in them can be renamed or deleted.
 - **Read-only paths.** `logs/` and the plugin's own backups can be viewed but not saved.
-- **Own config hidden.** `plugins/FileEditor/config.yml` and `granted.txt` (who has access) can never be
-  seen or changed in game, whatever the config says.
+- **Nothing that runs on the machine.** Start scripts, programs, jars, web scripts, keys, JVM arguments and
+  anything starting with a dot (like `.ssh`) can't be opened, created, or renamed into, by anyone. A jar or
+  start script can still be deleted by an owner.
+- **Own config hidden.** `plugins/FileEditor/config.yml`, `granted.txt` and `owners.txt` (who has access) can
+  never be seen or changed in game, whatever the config says.
+- **Only what you type.** Prompts take chat from your own game, for a minute, never from `/sudo`.
+- **Limits.** 50,000 lines per file, 200 changes a minute per player, and no duplicating big files.
+- **Not covered.** The screen is made of entities, so an op or plugin that reads entity data
+  (`/data get entity`) can read what's on it. Don't open secrets while someone like that is on.
 - **Only text.** Binary files (NUL bytes or many control characters) and files over 1 MB are refused.
   Characters a Latin-1 file can't hold (like emoji) are refused on Save instead of being turned into `?`.
   This covers worlds, databases and big logs.

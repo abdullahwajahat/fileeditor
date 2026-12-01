@@ -2,6 +2,7 @@ package io.github.abdullahwajahat.fileeditor.files;
 
 import io.github.abdullahwajahat.fileeditor.config.EditorConfig;
 import io.github.abdullahwajahat.fileeditor.config.GrantedPlayers;
+import io.github.abdullahwajahat.fileeditor.config.OwnerNames;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -24,27 +25,26 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-/**
- * Every file read and write goes through here. It keeps players inside the
- * configured root folder (including through symlinks), hides blocked paths,
- * refuses binary or oversized files, backs files up before overwriting them
- * and records each save in edits.log.
- */
+/** Every file read and write goes through here. */
 public final class FileAccess {
     private static final DateTimeFormatter BACKUP_STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");
 
     private final Path root;
-    private final Glob blocked;
-    private final Glob readOnly;
+    private final FileRules rules;
     private final long maxBytes;
     private final boolean backups;
     private final Path backupDir;
@@ -54,13 +54,15 @@ public final class FileAccess {
     private final int historyLimit;
     private final Logger logger;
 
-    /** Most files and folders a folder may contain for it to be renamed or deleted in one go. */
     private static final int MAX_TREE_ENTRIES = 2000;
 
-    /** How many bytes at the start of a file decide whether it is binary. */
     private static final int PROBE_BYTES = 8192;
 
     private static final String OWN_CONFIG = "config.yml";
+    private static final int MAX_LISTED = 5000;
+    private static final int MAX_PER_MINUTE = 200;
+    private static final Map<String, Deque<Long>> RECENT = new HashMap<>();
+    private static final Pattern DEVICE = Pattern.compile("(?i)(con|prn|aux|nul|conin\\$|conout\\$|(com|lpt)[0-9\u00b9\u00b2\u00b3])(\\..*)?");
 
     public record Entry(Path path, String name, boolean directory, long size, boolean readOnly) {
     }
@@ -68,12 +70,17 @@ public final class FileAccess {
     public enum SaveResult { SAVED, CHANGED_ON_DISK }
 
     public FileAccess(Path serverDir, EditorConfig config, Path dataFolder, Logger logger) throws IOException {
+        this(serverDir, config, dataFolder, logger, null);
+    }
+
+    /** @param folders the only folders this player may use, or null if they're an owner */
+    public FileAccess(Path serverDir, EditorConfig config, Path dataFolder, Logger logger, List<String> folders)
+            throws IOException {
         this.root = serverDir.resolve(config.root()).toAbsolutePath().normalize().toRealPath();
         if (!Files.isDirectory(root)) {
             throw new IOException("files.root is not a folder: " + root);
         }
-        this.blocked = new Glob(config.blocked());
-        this.readOnly = new Glob(config.readOnly());
+        this.rules = new FileRules(config, folders);
         this.maxBytes = config.maxFileBytes();
         this.backups = config.backupsEnabled();
         Path data = dataFolder.toAbsolutePath().normalize();
@@ -108,7 +115,7 @@ public final class FileAccess {
             throw new FileAccessException("That is not a valid path.");
         }
         checkInside(path);
-        if (isHidden(path)) {
+        if (isHidden(path) || rules.limited() && isBlocked(path, Files.isDirectory(path))) {
             throw new FileAccessException("No such file or folder.");
         }
         if (Files.exists(path) && isBlocked(path, Files.isDirectory(path))) {
@@ -117,23 +124,16 @@ public final class FileAccess {
         return path;
     }
 
-    /**
-     * True for the files that decide who has access: FileEditor's own config.yml
-     * and granted.txt. They are never shown or changed in game.
-     */
     public boolean isHidden(Path path) {
         Path full = path.toAbsolutePath().normalize();
         Path name = full.getFileName();
         return name != null && dataDir.equals(full.getParent())
                 && (name.toString().equalsIgnoreCase(OWN_CONFIG)
-                        || name.toString().equalsIgnoreCase(GrantedPlayers.FILE_NAME));
+                        || name.toString().equalsIgnoreCase(GrantedPlayers.FILE_NAME)
+                        || name.toString().equalsIgnoreCase(OwnerNames.FILE_NAME));
     }
 
-    /**
-     * Throws unless {@code path} is inside root. Existing paths are checked by
-     * their real location so a symlink can't lead outside; new paths are checked
-     * through their parent folder.
-     */
+    /** Throws unless path is inside root. */
     public void checkInside(Path path) throws FileAccessException {
         Path normalized = path.toAbsolutePath().normalize();
         if (!normalized.startsWith(root)) {
@@ -145,6 +145,10 @@ public final class FileAccess {
             for (Path part : root.relativize(normalized)) {
                 if (part.toString().endsWith(".")) {
                     throw new FileAccessException("Names can't end with a dot.");
+                }
+                // CON, NUL, COM1 and so on are devices; reading one would hang the server.
+                if (DEVICE.matcher(part.toString()).matches()) {
+                    throw new FileAccessException("Windows doesn't allow that name.");
                 }
             }
         }
@@ -161,6 +165,13 @@ public final class FileAccess {
             if (isHidden(real)) {
                 throw new FileAccessException("No such file or folder.");
             }
+            // A link or a Windows short name (SERVER~1.PRO) has to obey the rules of what it leads to.
+            if (!real.toString().equalsIgnoreCase(existing.toString())) {
+                boolean folder = Files.isDirectory(real);
+                if (isBlocked(real, folder) || isReadOnly(real, folder) || isInBlockedFolder(real)) {
+                    throw new FileAccessException("That leads to something you can't open here.");
+                }
+            }
         } catch (IOException e) {
             throw new FileAccessException("Could not check that path: " + e.getMessage(), e);
         }
@@ -171,18 +182,24 @@ public final class FileAccess {
             return true;
         }
         String rel = relative(path);
-        if (!rel.isEmpty() && blocked.matches(rel, directory)) {
+        if (!rel.isEmpty() && rules.blocked(rel, directory)) {
             return true;
         }
-        // A blocked file stays blocked in the trash, where it has a different path.
         Path full = path.toAbsolutePath().normalize();
-        int original = trashDir.getNameCount() + 1;
-        return full.startsWith(trashDir) && full.getNameCount() > original
-                && blocked.matches(full.subpath(original, full.getNameCount()).toString().replace('\\', '/'),
-                        directory);
+        // Copies of everyone's files are in here.
+        if (rules.limited() && full.startsWith(dataDir)) {
+            return true;
+        }
+        // Blocked files stay blocked in the trash and backups, where their path is different.
+        for (Path store : List.of(trashDir, backupDir)) {
+            int original = store.getNameCount() + 1;
+            if (full.startsWith(store) && full.getNameCount() > original) {
+                return rules.blocked(full.subpath(original, full.getNameCount()).toString().replace('\\', '/'), directory);
+            }
+        }
+        return false;
     }
 
-    /** True if any folder above {@code path} is blocked, like libraries/ by default. */
     private boolean isInBlockedFolder(Path path) {
         Path folder = path.toAbsolutePath().normalize().getParent();
         while (folder != null && folder.startsWith(root) && !folder.equals(root)) {
@@ -200,12 +217,11 @@ public final class FileAccess {
 
     public boolean isReadOnly(Path path, boolean directory) {
         String rel = relative(path);
-        return !rel.isEmpty() && readOnly.matches(rel, directory);
+        return !rel.isEmpty() && rules.readOnly(rel, directory);
     }
 
     // ---- file management ----
 
-    /** Checks a file or folder name typed by a player (no folders, no characters Windows rejects). */
     public static String checkName(String typed) throws FileAccessException {
         String name = typed == null ? "" : typed.strip();
         if (name.isEmpty() || name.equals(".") || name.equals("..") || name.length() > 255) {
@@ -213,18 +229,16 @@ public final class FileAccess {
         }
         for (int i = 0; i < name.length(); i++) {
             char c = name.charAt(i);
-            if (c < 32 || "/\\<>:\"|?*".indexOf(c) >= 0) {
+            if (Character.isISOControl(c) || Character.getType(c) == Character.FORMAT
+                    || c == '\u2028' || c == '\u2029' || "/\\<>:\"|?*".indexOf(c) >= 0) {
                 throw new FileAccessException("Names can't contain / \\ < > : \" | ? or *.");
             }
         }
         return name;
     }
 
-    /**
-     * Moves a file or folder to plugins/FileEditor/trash/&lt;date-time&gt;/&lt;path&gt;
-     * instead of erasing it, so it can be put back by hand.
-     */
     public Path trash(Path target, String playerName) throws FileAccessException {
+        throttle(playerName);
         checkMovable(target);
         Path dest = trashDir.resolve(LocalDateTime.now().format(BACKUP_STAMP)).resolve(relative(target));
         try {
@@ -237,8 +251,8 @@ public final class FileAccess {
         return dest;
     }
 
-    /** Renames a file or folder inside its current folder. Returns the new path. */
     public Path rename(Path target, String newName, String playerName) throws FileAccessException {
+        throttle(playerName);
         String name = checkName(newName);
         checkMovable(target);
         Path dest = target.resolveSibling(name).normalize();
@@ -247,9 +261,10 @@ public final class FileAccess {
         if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) {
             throw new FileAccessException("Something called " + name + " already exists there.");
         }
-        // Files that can't be opened may take a blocked name (old.jar to new.jar).
+        // Files that can't be opened may take a blocked name, but never become something that
+        // runs: an uploaded schematic must not turn into a plugin.
         boolean blockedName = isBlocked(dest, directory)
-                && (directory || isHidden(dest) || isSupported(target));
+                && (directory || isHidden(dest) || isSupported(target) || !sameType(target, dest));
         if (blockedName || isReadOnly(dest, directory)) {
             throw new FileAccessException("That name is blocked or read-only in the FileEditor config.");
         }
@@ -265,8 +280,8 @@ public final class FileAccess {
         return dest;
     }
 
-    /** Creates an empty folder inside {@code parent}. Returns its path. */
     public Path createFolder(Path parent, String name, String playerName) throws FileAccessException {
+        throttle(playerName);
         String checked = checkName(name);
         Path dest = parent.resolve(checked).normalize();
         checkInside(dest);
@@ -286,10 +301,8 @@ public final class FileAccess {
     }
 
     /**
-     * Throws unless {@code target} may be renamed or deleted: it must be inside
-     * root, not root itself, not FileEditor's own data, and not read-only. A file
-     * may be one that can't be opened (a jar, say) unless it is in a blocked
-     * folder; a folder may not be blocked or hold anything blocked or read-only.
+     * Throws unless target may be renamed or deleted: it must be inside root, not root itself, not FileEditor's
+     * own data, and not read-only.
      */
     private void checkMovable(Path target) throws FileAccessException {
         checkInside(target);
@@ -305,6 +318,11 @@ public final class FileAccess {
         }
         boolean directory = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS);
         boolean locked = directory ? isBlocked(path, true) : isHidden(path) || isInBlockedFolder(path);
+        // Players given access only manage text files; deleting a login plugin's jar or
+        // folder would be a way to take over.
+        if (rules.limited() && (directory || !isSupported(path))) {
+            throw new FileAccessException("You can only rename and delete text files.");
+        }
         if (locked || isReadOnly(path, directory)) {
             throw new FileAccessException("That is blocked or read-only in the FileEditor config.");
         }
@@ -329,11 +347,6 @@ public final class FileAccess {
         }
     }
 
-    /**
-     * Folders first, then files, both by name. Every file is listed, including
-     * ones that can't be opened (see {@link #isSupported}); only blocked folders
-     * and FileEditor's own config.yml are left out.
-     */
     public List<Entry> list(Path dir) throws FileAccessException {
         checkInside(dir);
         if (!Files.isDirectory(dir)) {
@@ -343,8 +356,12 @@ public final class FileAccess {
         boolean inBlockedFolder = isBlocked(dir, true) || isInBlockedFolder(dir);
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
             for (Path child : stream) {
+                if (entries.size() >= MAX_LISTED) {
+                    break;
+                }
                 boolean directory = Files.isDirectory(child);
-                if (directory ? isBlocked(child, true) : isHidden(child) || inBlockedFolder) {
+                boolean hide = directory || rules.limited() ? isBlocked(child, directory) : isHidden(child);
+                if (hide || inBlockedFolder) {
                     continue;
                 }
                 long size = -1;
@@ -366,13 +383,15 @@ public final class FileAccess {
         return entries;
     }
 
-    /** Loads a UTF-8 text file. Binary, oversized and non-UTF-8 files are refused. */
     public TextDocument open(Path file) throws FileAccessException {
         checkOpenable(file);
         try {
             checkSize(file);
             byte[] bytes = Files.readAllBytes(file);
             Decoded decoded = decodeText(bytes);
+            if (decoded.text().lines().limit(TextDocument.MAX_LINES + 1L).count() > TextDocument.MAX_LINES) {
+                throw new FileAccessException("That file has more than " + TextDocument.MAX_LINES + " lines.");
+            }
             long modified = Files.getLastModifiedTime(file).toMillis();
             return TextDocument.parse(file, relative(file), decoded.text(), decoded.charset(), isReadOnly(file),
                     modified, bytes.length, historyLimit);
@@ -383,11 +402,6 @@ public final class FileAccess {
         }
     }
 
-    /**
-     * Whether {@link #open} would accept this file, decided by the same checks.
-     * Reads at most the first few KB (the whole file only for UTF-16), so it is
-     * cheap enough to run for the rows on screen.
-     */
     public boolean isSupported(Path file) {
         try {
             checkOpenable(file);
@@ -419,7 +433,6 @@ public final class FileAccess {
         }
     }
 
-    /** The size and text checks of {@link #open}, without the blocked-path check. */
     private boolean hasSupportedContent(Path file) {
         try {
             checkSize(file);
@@ -437,12 +450,10 @@ public final class FileAccess {
         }
     }
 
-    /** Returns an empty document for a file that does not exist yet. */
     public TextDocument createBlank(Path file) throws FileAccessException {
         return createBlank(file, List.of(""));
     }
 
-    /** Returns a document with {@code lines} for a file that does not exist yet (it is created on Save). */
     public TextDocument createBlank(Path file, List<String> lines) throws FileAccessException {
         checkInside(file);
         if (Files.exists(file)) {
@@ -457,12 +468,17 @@ public final class FileAccess {
         return TextDocument.blank(file, relative(file), lines, historyLimit);
     }
 
-    /** Copies a file to a new name in the same folder. Returns the copy's path. */
     public Path copy(Path source, String newName, String playerName) throws FileAccessException {
+        throttle(playerName);
         String name = checkName(newName);
         checkInside(source);
         if (!Files.isRegularFile(source) || isBlocked(source, false)) {
             throw new FileAccessException("Only files can be duplicated.");
+        }
+        try {
+            checkSize(source);
+        } catch (IOException e) {
+            throw new FileAccessException("Could not copy: " + e.getMessage(), e);
         }
         Path dest = source.resolveSibling(name).normalize();
         checkInside(dest);
@@ -481,13 +497,13 @@ public final class FileAccess {
         return dest;
     }
 
-    /**
-     * Writes the document. Unless {@code force} is set, refuses when the file
-     * changed on disk after it was opened, so a newer version is not lost silently.
-     */
     public SaveResult save(TextDocument doc, String playerName, boolean force) throws FileAccessException {
         Path file = doc.path();
+        throttle(playerName);
         checkInside(file);
+        if (isBlocked(file, false) || isInBlockedFolder(file)) {
+            throw new FileAccessException("You can't save there.");
+        }
         if (doc.readOnly() || isReadOnly(file)) {
             throw new FileAccessException("This file is read-only.");
         }
@@ -538,7 +554,6 @@ public final class FileAccess {
         }
     }
 
-    /** Deletes backup and trash folders older than {@code keepDays}. Safe to run off the main thread. */
     public void pruneBackups(int keepDays) {
         prune(backupDir, keepDays);
         prune(trashDir, keepDays);
@@ -560,7 +575,30 @@ public final class FileAccess {
         }
     }
 
-    private void audit(String message) {
+    private static boolean sameType(Path a, Path b) {
+        return extension(a).equals(extension(b)) && !extension(a).isEmpty();
+    }
+
+    private static String extension(Path path) {
+        String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
+        return name.substring(name.lastIndexOf('.') + 1);
+    }
+
+    private static synchronized void throttle(String player) throws FileAccessException {
+        long now = System.currentTimeMillis();
+        Deque<Long> times = RECENT.computeIfAbsent(player, k -> new ArrayDeque<>());
+        while (!times.isEmpty() && now - times.peekFirst() > 60_000) {
+            times.removeFirst();
+        }
+        if (times.size() >= MAX_PER_MINUTE) {
+            throw new FileAccessException("That's a lot of changes at once. Wait a minute.");
+        }
+        times.addLast(now);
+    }
+
+    private void audit(String text) {
+        // File names can hold line breaks, which would let someone write fake log lines.
+        String message = text.replaceAll("[\\p{Cntrl}\\p{Cf}\u0085\u2028\u2029]", "?");
         logger.info(message);
         String line = Instant.now() + " " + message + System.lineSeparator();
         try {
@@ -622,7 +660,6 @@ public final class FileAccess {
         }
     }
 
-    /** Encodes for saving; refuses characters the file's encoding can't hold instead of writing "?". */
     static byte[] encode(String text, Charset charset) throws FileAccessException {
         try {
             ByteBuffer buffer = charset.newEncoder()
@@ -638,7 +675,6 @@ public final class FileAccess {
         }
     }
 
-    /** Short name for the title bar: UTF-8, Latin-1 or UTF-16. */
     public static String displayName(Charset charset) {
         if (charset.equals(StandardCharsets.ISO_8859_1)) {
             return "Latin-1";

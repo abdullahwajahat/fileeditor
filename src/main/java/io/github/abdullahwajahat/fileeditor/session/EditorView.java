@@ -16,26 +16,16 @@ import java.util.Locale;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 
-/**
- * Shows a file's lines and edits them.
- *
- * <p>Click a line to select it; sneak and click another line to select a range.
- * Click a selected line again (or Edit) to retype it in chat; Edit on a range,
- * or Book, opens the lines in a Book and Quill. Nothing touches the disk until Save.
- */
+/** Shows a file's lines and edits them. */
 public final class EditorView extends View {
     private final TextDocument doc;
     private final Path returnDir;
     private final Syntax.Kind syntax;
-    /** Where the selection started and where it ends now; -1 when nothing is selected. */
     private int anchor = -1;
     private int cursor = -1;
     private String query;
-    /** Set after a first Back/Close with unsaved changes; the second click discards them. */
     private boolean confirmDiscard;
-    /** Set after Save found the file changed on disk; the second click overwrites. */
     private boolean confirmOverwrite;
-    /** Offered after a save when config.yml has an after-save rule for this file. */
     private String reloadCommand;
 
     public EditorView(EditorSession session, TextDocument doc, Path returnDir) {
@@ -82,7 +72,6 @@ public final class EditorView extends View {
         selectRange(line, line);
     }
 
-    /** Keeps the selection inside the file after lines were removed. */
     private void clampSelection() {
         int last = doc.lineCount() - 1;
         if (anchor > last || cursor > last) {
@@ -138,37 +127,36 @@ public final class EditorView extends View {
         boolean book = session.inBookMode();
 
         List<Button> row0 = new ArrayList<>();
-        row0.add(scroll > 0 ? new Button("▲", () -> scrollBy(-layout.rows(), layout)) : Button.disabled("▲"));
-        row0.add(scroll + layout.rows() < doc.lineCount()
-                ? new Button("▼", () -> scrollBy(layout.rows(), layout)) : Button.disabled("▼"));
-        row0.add(!book ? new Button("Find", this::find) : Button.disabled("Find"));
-        row0.add(!book && query != null ? new Button("Next", this::findNext) : Button.disabled("Next"));
-        row0.add(edit && doc.canUndo() ? new Button("Undo", this::undo) : Button.disabled("Undo"));
-        row0.add(edit && doc.canRedo() ? new Button("Redo", this::redo) : Button.disabled("Redo"));
+        row0.add(Button.when("▲", scroll > 0, () -> scrollBy(-layout.rows(), layout)));
+        row0.add(Button.when("▼", scroll + layout.rows() < doc.lineCount(),
+                () -> scrollBy(layout.rows(), layout)));
+        row0.add(Button.when("Find", !book, this::find));
+        row0.add(Button.when("Next", !book && query != null, this::findNext));
+        row0.add(Button.when("Undo", edit && doc.canUndo(), this::undo));
+        row0.add(Button.when("Redo", edit && doc.canRedo(), this::redo));
         row0.add(confirmDiscard ? Button.danger("Discard", this::back) : new Button("Back", this::back));
         layout.buttons(0, row0, out);
 
         List<Button> row1 = new ArrayList<>();
-        row1.add(sel ? new Button("Edit", this::edit) : Button.disabled("Edit"));
-        row1.add(edit ? new Button("Insert", this::insertLine) : Button.disabled("Insert"));
-        row1.add(edit ? new Button("Blank", this::insertBlank) : Button.disabled("Blank"));
-        row1.add(sel ? Button.danger("Delete", this::deleteSelection) : Button.disabled("Delete"));
-        row1.add(hasSelection() && !book ? new Button("Copy", this::copy) : Button.disabled("Copy"));
-        row1.add(sel ? new Button("Cut", this::cut) : Button.disabled("Cut"));
-        row1.add(edit && !session.clipboard().isEmpty() ? new Button("Paste", this::paste) : Button.disabled("Paste"));
-        row1.add(sel ? new Button("Duplicate", this::duplicate) : Button.disabled("Duplicate"));
+        row1.add(Button.when("Edit", sel, this::edit));
+        row1.add(Button.when("Insert", edit, this::insertLine));
+        row1.add(Button.when("Blank", edit, this::insertBlank));
+        row1.add(Button.dangerWhen("Delete", sel, this::deleteSelection));
+        row1.add(Button.when("Copy", hasSelection() && !book, this::copy));
+        row1.add(Button.when("Cut", sel, this::cut));
+        row1.add(Button.when("Paste", edit && !session.clipboard().isEmpty(), this::paste));
+        row1.add(Button.when("Duplicate", sel, this::duplicate));
         layout.buttons(1, row1, out);
 
         List<Button> row2 = new ArrayList<>();
         if (book) {
             row2.add(Button.danger("Cancel book", session::cancelInput));
         } else {
-            row2.add(sel && selStart() > 0 ? new Button("Move up", this::moveUp) : Button.disabled("Move up"));
-            row2.add(sel && selEnd() < doc.lineCount() - 1 ? new Button("Move down", this::moveDown)
-                    : Button.disabled("Move down"));
-            row2.add(sel ? new Button("Indent", this::indent) : Button.disabled("Indent"));
-            row2.add(sel ? new Button("Outdent", this::outdent) : Button.disabled("Outdent"));
-            row2.add(edit ? new Button("Book", this::startBook) : Button.disabled("Book"));
+            row2.add(Button.when("Move up", sel && selStart() > 0, this::moveUp));
+            row2.add(Button.when("Move down", sel && selEnd() < doc.lineCount() - 1, this::moveDown));
+            row2.add(Button.when("Indent", sel, this::indent));
+            row2.add(Button.when("Outdent", sel, this::outdent));
+            row2.add(Button.when("Book", edit, this::startBook));
             row2.add(edit && doc.dirty() ? new Button(confirmOverwrite ? "Overwrite" : "Save", this::save)
                     : Button.disabled("Save"));
             if (reloadCommand != null && !doc.dirty()) {
@@ -202,7 +190,6 @@ public final class EditorView extends View {
 
     // ---- editing ----
 
-    /** Edit retypes one line in chat; with several lines selected it opens them in a book. */
     private void edit() {
         if (selCount() > 1) {
             startBook();
@@ -354,10 +341,6 @@ public final class EditorView extends View {
 
     // ---- many lines at once (Book and Quill) ----
 
-    /**
-     * With a range selected, puts exactly those lines in a book; otherwise the
-     * lines from the selected line (or the top of the screen) onward, up to book-lines.
-     */
     private void startBook() {
         int start;
         List<String> lines;
@@ -532,17 +515,14 @@ public final class EditorView extends View {
         session.info(message);
     }
 
-    /** New lines go below the selection, or at the end if nothing is selected. */
     private int insertPosition() {
         return hasSelection() ? selEnd() + 1 : doc.lineCount();
     }
 
-    /** A new line copies the indentation of the line above it. */
     private String indentSource(int position) {
         return position > 0 ? doc.line(position - 1) : "";
     }
 
-    /** Scrolls so {@code line} is visible: just enough, or into the middle when {@code center}. */
     private void reveal(int line, boolean center) {
         Layout layout = session.layout();
         if (center) {

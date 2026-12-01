@@ -11,10 +11,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerCommandSendEvent;
 
-/**
- * Hides a command and its aliases from the command list (and tab-complete) of
- * every player who may not use it.
- */
+/** Hides a command and its aliases from the command list (and tab-complete) of every player who may not use it. */
 public final class AccessListener implements Listener {
     private final Predicate<CommandSender> mayUse;
     private final Set<String> labels = new HashSet<>();

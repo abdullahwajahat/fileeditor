@@ -8,7 +8,8 @@
 # access in game with "/files access add <player>". Players given access that way
 # can't give access to anyone (they're saved in granted.txt, next to this file).
 # Owners, and only owners, can also use /console, which runs commands as the
-# server console. Use UUIDs here, so nobody can become an owner by taking a name.
+# server console. UUIDs are best. A name is tied to the first account that joins with
+# it (in owners.txt); if an owner renames their account, put the new name here.
 # Everyone else, operators included, is refused and doesn't even see the commands.
 # Use UUIDs (safest: they never change) or player names, one per line:
 #   allowed-players:
@@ -18,6 +19,19 @@
 # ops.json and other plugins' files, so only list people you'd trust with the
 # console. After editing this file run /files reload from the console.
 allowed-players: []
+
+# The only folders players given access with /files access add can use, for example:
+#   granted-folders:
+#     - "plugins/Shop"
+# Empty means they can't open anything. Be careful: scripts (Skript) and many menu or
+# command plugins can run console commands from their files, so giving someone those
+# folders is close to giving them the console.
+granted-folders: []
+
+# In offline mode (online-mode=false) anyone can join under an owner's name, so FileEditor
+# turns itself off. Only set this to true if something else checks who players are: a proxy
+# that forwards logins securely, or a login plugin.
+allow-offline-mode: false
 
 files:
   # The folder players can browse, relative to the server folder.
@@ -29,6 +43,8 @@ files:
   # files that aren't UTF-8 are opened as Latin-1 and saved back the same way.
   max-file-size-kb: 1024
 
+  # Start scripts, programs, jars, keys, web scripts and everything starting with a dot are
+  # always blocked, whatever is listed here.
   # Files matching these are listed (greyed out) but can't be opened. Folders matching
   # these are hidden, and nothing in them can be opened, renamed or deleted.
   # Paths are relative to root and use "/". "*" matches inside one folder,

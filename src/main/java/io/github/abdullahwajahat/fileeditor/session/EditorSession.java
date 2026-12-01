@@ -3,6 +3,7 @@ package io.github.abdullahwajahat.fileeditor.session;
 import io.github.abdullahwajahat.fileeditor.FileEditorPlugin;
 import io.github.abdullahwajahat.fileeditor.config.EditorConfig;
 import io.github.abdullahwajahat.fileeditor.files.FileAccess;
+import io.github.abdullahwajahat.fileeditor.files.TextDocument;
 import io.github.abdullahwajahat.fileeditor.ui.ElementSpec;
 import io.github.abdullahwajahat.fileeditor.ui.FontWidth;
 import io.github.abdullahwajahat.fileeditor.ui.Layout;
@@ -28,6 +29,7 @@ import org.bukkit.persistence.PersistentDataType;
 public final class EditorSession {
     private static final long CLICK_COOLDOWN_MS = 120;
     private static final long DOUBLE_SNEAK_MS = 350;
+    private static final long PROMPT_MS = 60_000;
 
     private final FileEditorPlugin plugin;
     private final Player player;
@@ -36,7 +38,6 @@ public final class EditorSession {
     private String statusText = "";
     private NamedTextColor statusColor = NamedTextColor.GRAY;
     private volatile Prompt pendingInput;
-    /** The last chat message taken as an answer, so the second chat event for it is hidden too. */
     private String claimedText;
     private long claimedAt;
     private BookEdit bookEdit;
@@ -45,11 +46,9 @@ public final class EditorSession {
     private long lastSneak;
     private final ScrollDrag drag = new ScrollDrag();
     private boolean wasOnBar;
-    /** The hotbar slot to put back when the screen closes; scrolling moves it. */
     private final int originalSlot;
 
-    /** @param typedOnly only takes chat the player's own client sent, and ends if another page is shown */
-    private record Prompt(Consumer<String> handler, boolean typedOnly) {
+    private record Prompt(Consumer<String> handler, long expires) {
     }
 
     /** A Book and Quill handed to the player; its pages replace lines once they click Done. */
@@ -69,19 +68,17 @@ public final class EditorSession {
     }
 
     public FileAccess files() {
-        return plugin.files();
+        return plugin.files(player);
     }
 
     public EditorConfig config() {
         return plugin.editorConfig();
     }
 
-    /** Everyone in allowed-players can edit; nobody else ever gets a session. */
     public boolean canEdit() {
         return plugin.isAllowed(player);
     }
 
-    /** Lines copied or cut with Copy/Cut, kept while the screen is open (also across files). */
     public List<String> clipboard() {
         return clipboard;
     }
@@ -99,8 +96,7 @@ public final class EditorSession {
     }
 
     public void show(View next) {
-        Prompt prompt = pendingInput;
-        if (view != next && prompt != null && prompt.typedOnly()) {
+        if (view != next) {
             pendingInput = null;
         }
         drag.stop();
@@ -175,15 +171,7 @@ public final class EditorSession {
             return;
         }
         player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.35f, 1.6f);
-        try {
-            target.action().run();
-        } catch (RuntimeException e) {
-            plugin.getLogger().log(Level.WARNING, "Error handling a FileEditor click", e);
-            error("Something went wrong; see the server console.");
-        }
-        if (plugin.sessions().get(player) == this) {
-            render();
-        }
+        attempt(target.action());
     }
 
     public void scroll(int notches) {
@@ -191,7 +179,6 @@ public final class EditorSession {
         render();
     }
 
-    /** Re-centres the screen on a quick double sneak. */
     public void sneak() {
         long now = System.currentTimeMillis();
         if (now - lastSneak < DOUBLE_SNEAK_MS) {
@@ -207,6 +194,10 @@ public final class EditorSession {
     }
 
     public void tick() {
+        Prompt prompt = pendingInput;
+        if (prompt != null && System.currentTimeMillis() > prompt.expires()) {
+            cancelInput();
+        }
         if (screen.drift() > config().followDistance()) {
             screen.recenter();
         }
@@ -218,7 +209,6 @@ public final class EditorSession {
         }
     }
 
-    /** Follows a drag of the scroll bar and moves the view a step toward where it was scrolled to. */
     private void tickScroll() {
         boolean wasDragging = drag.active();
         drag.tick();
@@ -247,28 +237,13 @@ public final class EditorSession {
         return pendingInput != null;
     }
 
-    /**
-     * Asks the player to type something in chat. {@code suggestion}, if given,
-     * is offered as a clickable link that puts that text in their chat box.
-     */
     public void requestInput(String prompt, String suggestion, Consumer<String> handler) {
-        request(prompt, suggestion, new Prompt(handler, false));
-    }
-
-    /**
-     * Like {@link #requestInput}, but only takes what the player types themselves,
-     * never chat another plugin sends as them (such as Essentials' /sudo).
-     */
-    public void requestTypedInput(String prompt, Consumer<String> handler) {
-        request(prompt, null, new Prompt(handler, true));
-    }
-
-    private void request(String prompt, String suggestion, Prompt pending) {
-        pendingInput = pending;
+        pendingInput = new Prompt(handler, System.currentTimeMillis() + PROMPT_MS);
         Component message = Component.text("[FileEditor] ", NamedTextColor.GOLD)
                 .append(Component.text(prompt, NamedTextColor.WHITE));
         Component actions = Component.text("  ");
-        if (suggestion != null && !suggestion.isEmpty()) {
+        // A line like "/op someone" must never end up in the chat box, where Enter would run it.
+        if (suggestion != null && !suggestion.isBlank() && !suggestion.strip().startsWith("/")) {
             String text = suggestion.length() > 256 ? suggestion.substring(0, 256) : suggestion;
             actions = actions.append(Component.text("[Put current text in chat box]", NamedTextColor.AQUA)
                     .clickEvent(ClickEvent.suggestCommand(text))
@@ -301,7 +276,8 @@ public final class EditorSession {
             return true;
         }
         Prompt prompt = pendingInput;
-        if (prompt == null || prompt.typedOnly() && !typed) {
+        // Chat that /sudo or another plugin sends as the player isn't an answer.
+        if (prompt == null || !typed || now > prompt.expires()) {
             return false;
         }
         pendingInput = null;
@@ -316,18 +292,9 @@ public final class EditorSession {
         if (plugin.sessions().get(player) != this) {
             return;
         }
-        try {
-            handler.accept(text);
-        } catch (RuntimeException e) {
-            plugin.getLogger().log(Level.WARNING, "Error handling FileEditor chat input", e);
-            error("Something went wrong; see the server console.");
-        }
-        if (plugin.sessions().get(player) == this) {
-            render();
-        }
+        attempt(() -> handler.accept(text));
     }
 
-    /** Cancels a chat prompt or a book edit, whichever is active. */
     public void cancelInput() {
         boolean cancelled = false;
         if (pendingInput != null) {
@@ -350,11 +317,6 @@ public final class EditorSession {
         return bookEdit != null;
     }
 
-    /**
-     * Puts a Book and Quill with {@code pages} in an empty hotbar slot and
-     * selects it. {@code onDone} gets the edited pages when the player clicks Done.
-     * Returns false if the hotbar is full.
-     */
     public boolean startBook(String title, List<String> pages, Consumer<List<String>> onDone) {
         PlayerInventory inv = player.getInventory();
         int held = inv.getHeldItemSlot();
@@ -391,10 +353,16 @@ public final class EditorSession {
             return;
         }
         endBook();
+        attempt(() -> edit.onDone().accept(pages));
+    }
+
+    private void attempt(Runnable action) {
         try {
-            edit.onDone().accept(pages);
+            action.run();
+        } catch (TextDocument.TooBig e) {
+            error(e.getMessage());
         } catch (RuntimeException e) {
-            plugin.getLogger().log(Level.WARNING, "Error applying a FileEditor book", e);
+            plugin.getLogger().log(Level.WARNING, "Something went wrong in " + player.getName() + "'s screen", e);
             error("Something went wrong; see the server console.");
         }
         if (plugin.sessions().get(player) == this) {
@@ -402,7 +370,6 @@ public final class EditorSession {
         }
     }
 
-    /** Takes the editor book back and reselects the slot the player had before. */
     private void endBook() {
         BookEdit edit = bookEdit;
         bookEdit = null;
@@ -416,14 +383,12 @@ public final class EditorSession {
         return item == null || item.getType().isAir() || item.getAmount() <= 0;
     }
 
-    /** Asks the current view, then closes the session if it agrees. */
     public void requestClose() {
         if (view.confirmLeave()) {
             plugin.sessions().close(player);
         }
     }
 
-    /** Removes the screen and any editor book. Use {@link SessionManager#close} rather than calling this. */
     void destroy() {
         pendingInput = null;
         if (bookEdit != null) {

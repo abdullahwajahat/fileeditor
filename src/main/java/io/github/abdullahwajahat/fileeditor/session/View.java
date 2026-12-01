@@ -11,7 +11,6 @@ public abstract class View {
     private static final double GLIDE = 0.4;
 
     protected final EditorSession session;
-    /** The first item shown right now. It glides to where it was last scrolled to. */
     protected int scroll;
     private int target;
 
@@ -19,13 +18,10 @@ public abstract class View {
         this.session = session;
     }
 
-    /** Adds the title, content rows and buttons. The session adds the status line and scroll bar. */
     public abstract void build(Layout layout, List<ElementSpec> out);
 
-    /** Number of scrollable items (lines or folder entries). */
     protected abstract int itemCount();
 
-    /** How many of the content rows show items. */
     protected int visibleRows(Layout layout) {
         return layout.rows();
     }
@@ -34,7 +30,6 @@ public abstract class View {
         return Math.max(0, itemCount() - visibleRows(layout));
     }
 
-    /** Where the view is, or is gliding to. */
     protected final int target() {
         return target;
     }
@@ -43,26 +38,23 @@ public abstract class View {
         scrollTo(target + delta, layout);
     }
 
-    /** Glides to an item, as far as there are items. */
     public void scrollTo(int item, Layout layout) {
         int max = maxScroll(layout);
         target = Math.max(0, Math.min(max, item));
         scroll = Math.min(scroll, max);
     }
 
-    /** Like {@link #scrollTo}, but at once. */
+    /** Like scrollTo, but at once. */
     protected final void jumpTo(int item, Layout layout) {
         scrollTo(item, layout);
         scroll = target;
     }
 
-    /** Keeps showing the same items after {@code count} were removed above them. */
     protected final void itemsRemovedAbove(int count) {
         scroll = Math.max(0, scroll - count);
         target = Math.max(0, target - count);
     }
 
-    /** Moves one step of a glide. Returns false if the view is where it should be. */
     public final boolean glide(Layout layout) {
         int before = scroll;
         if (target > maxScroll(layout)) {
@@ -82,7 +74,6 @@ public abstract class View {
     public void tick() {
     }
 
-    /** Called when the view is about to be left by Back or Close; false keeps it open. */
     public boolean confirmLeave() {
         return true;
     }

@@ -4,15 +4,11 @@ import java.util.List;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 
-/**
- * Where things go on the panel and how they look. Rows from top to bottom:
- * title, {@code rows} content rows, status line, two rows of buttons.
- */
+/** Where things go on the panel and how they look. */
 public final class Layout {
     public static final int ROW_SPACING = 11;
     private static final int BUTTON_GAP = 4;
     private static final int BAR_GAP = 2;
-    /** Two spaces plus the pixel of background on each side. */
     private static final int BAR_WIDTH = 10;
     private static final String BAR_KEY = "scrollbar";
 
@@ -35,7 +31,7 @@ public final class Layout {
     private final int width;
     private final int rows;
 
-    /** A button; {@code action} null means greyed out. {@code danger} colours it red. */
+    /** A button; action null means greyed out. danger colours it red. */
     public record Button(String label, Runnable action, boolean danger) {
         public Button(String label, Runnable action) {
             this(label, action, false);
@@ -47,6 +43,14 @@ public final class Layout {
 
         public static Button danger(String label, Runnable action) {
             return new Button(label, action, true);
+        }
+
+        public static Button when(String label, boolean enabled, Runnable action) {
+            return new Button(label, enabled ? action : null, false);
+        }
+
+        public static Button dangerWhen(String label, boolean enabled, Runnable action) {
+            return new Button(label, enabled ? action : null, true);
         }
     }
 
@@ -63,7 +67,6 @@ public final class Layout {
         return rows;
     }
 
-    /** Rows of buttons under the status line. */
     public static final int BUTTON_LINES = 3;
 
     private double rowY(int index) {
@@ -75,7 +78,6 @@ public final class Layout {
         return fullRow("title", rowY(0), text, plain, TITLE_BG, 0, null);
     }
 
-    /** Content row {@code index} (0-based from the top). */
     public ElementSpec row(int index, Component text, String plain, int background, int hover, Runnable action) {
         return fullRow("row" + index, rowY(index + 1), text, plain, background, hover, action);
     }
@@ -84,7 +86,6 @@ public final class Layout {
         return fullRow("status", rowY(rows + 1), text, plain, STATUS_BG, 0, null);
     }
 
-    /** The scroll bar, right of the content rows. Adds nothing if there is nothing to scroll. */
     public void scrollBar(ScrollBar bar, boolean dragging, List<ElementSpec> out) {
         if (!bar.needed()) {
             return;
@@ -103,12 +104,10 @@ public final class Layout {
         return element != null && element.key().startsWith(BAR_KEY);
     }
 
-    /** Which content row the height {@code y} is at, counted from the top; may be outside them. */
     public double contentRowAt(double y) {
         return (rowY(0) - y) / ROW_SPACING;
     }
 
-    /** A row of buttons centred under the panel; {@code line} is 0 to BUTTON_LINES - 1. */
     public void buttons(int line, List<Button> buttons, List<ElementSpec> out) {
         int[] widths = new int[buttons.size()];
         int total = 0;
@@ -131,12 +130,10 @@ public final class Layout {
         }
     }
 
-    /** Text width available inside a full row. */
     public int innerWidth() {
         return width - 4;
     }
 
-    /** Pads a row with spaces so every row has the same width and left edge. */
     private ElementSpec fullRow(String key, double y, Component text, String plain, int background, int hover,
             Runnable action) {
         int pad = width - FontWidth.width(plain);

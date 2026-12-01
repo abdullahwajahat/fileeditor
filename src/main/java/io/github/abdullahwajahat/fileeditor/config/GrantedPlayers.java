@@ -11,14 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * Players who were given access in game with /files access add. They can use
- * FileEditor but can't give access to anyone; only players in config.yml can.
- *
- * <p>Kept in plugins/FileEditor/granted.txt, which the editor hides and protects
- * like config.yml. One player per line: UUID, name and who gave access, separated
- * by tabs. Only the UUID counts, so renaming an account changes nothing.
- */
+/** Players who were given access in game with /files access add. */
 public final class GrantedPlayers {
     public static final String FILE_NAME = "granted.txt";
 
@@ -28,7 +21,6 @@ public final class GrantedPlayers {
     private final Path file;
     private final Map<UUID, Grant> grants = new LinkedHashMap<>();
 
-    /** Reads the file. Throws if it exists but can't be read or has a line that isn't a grant. */
     public GrantedPlayers(Path file) throws IOException {
         this.file = file;
         if (!Files.exists(file)) {
@@ -56,7 +48,6 @@ public final class GrantedPlayers {
         return List.copyOf(grants.values());
     }
 
-    /** Grants matching a name or UUID. Two accounts can share a stored name if one was renamed. */
     public List<Grant> find(String nameOrId) {
         return grants.values().stream()
                 .filter(g -> g.name().equalsIgnoreCase(nameOrId) || g.id().toString().equalsIgnoreCase(nameOrId))

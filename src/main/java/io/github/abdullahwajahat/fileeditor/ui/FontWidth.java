@@ -3,11 +3,7 @@ package io.github.abdullahwajahat.fileeditor.ui;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Approximate pixel widths of Minecraft's default font, including the 1 pixel
- * gap after each character. Used to pad rows to a fixed width, size buttons and
- * cut long lines. Characters missing here use a typical width.
- */
+/** Approximate pixel widths of Minecraft's default font, including the 1 pixel gap after each character. */
 public final class FontWidth {
     private FontWidth() {
     }
@@ -35,7 +31,7 @@ public final class FontWidth {
         };
     }
 
-    /** Cuts {@code text} so it fits in {@code maxWidth} pixels, ending with "..." if cut. */
+    /** Cuts text so it fits in maxWidth pixels, ending with "..." if cut. */
     public static String fit(String text, int maxWidth) {
         if (width(text) <= maxWidth) {
             return text;
@@ -55,7 +51,7 @@ public final class FontWidth {
         return text.substring(0, end) + "...";
     }
 
-    /** Splits {@code text} into parts that each fit in {@code maxWidth} pixels, after a space where possible. */
+    /** Splits text into parts that each fit in maxWidth pixels, after a space where possible. */
     public static List<String> wrap(String text, int maxWidth) {
         List<String> parts = new ArrayList<>();
         int start = 0;
@@ -83,7 +79,7 @@ public final class FontWidth {
         return parts;
     }
 
-    /** Spaces that fill roughly {@code pixels} pixels. */
+    /** Spaces that fill roughly pixels pixels. */
     public static String spaces(int pixels) {
         return pixels <= 0 ? "" : " ".repeat(pixels / 4);
     }

@@ -13,11 +13,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandException;
 
-/**
- * The server console, live. The last row is an input line: click it, type a command
- * in chat, and it runs as the console. For owners only (players in allowed-players);
- * that is checked when the page opens, every tick, and again before a command runs.
- */
+/** The server console, live. */
 public final class ConsoleView extends View {
     /** New output is shown every this many ticks. */
     private static final int REFRESH_TICKS = 4;
@@ -30,7 +26,6 @@ public final class ConsoleView extends View {
     private final ConsoleLog log;
     private final List<Row> rows = new ArrayList<>();
     private long seen;
-    /** True while showing the newest output; scrolling up stops it, so lines don't move while being read. */
     private boolean following = true;
     private int ticks;
 
@@ -47,7 +42,6 @@ public final class ConsoleView extends View {
         return rows.size();
     }
 
-    /** One content row is the input line. */
     @Override
     protected int visibleRows(Layout layout) {
         return layout.rows() - 1;
@@ -59,7 +53,6 @@ public final class ConsoleView extends View {
         following = target() == maxScroll(layout);
     }
 
-    /** Takes in new output. Returns false if there was none. */
     private boolean refresh() {
         Layout layout = session.layout();
         List<ConsoleLog.Line> added = log.since(seen);
@@ -118,17 +111,17 @@ public final class ConsoleView extends View {
                 Layout.SELECTED_BG, Layout.ROW_HOVER, this::askForCommand));
 
         List<Button> buttons = new ArrayList<>();
-        buttons.add(scroll > 0 ? new Button("▲", () -> scrollBy(-visible, layout)) : Button.disabled("▲"));
-        buttons.add(!following ? new Button("▼", () -> scrollBy(visible, layout)) : Button.disabled("▼"));
-        buttons.add(!following ? new Button("Latest", () -> scrollBy(rows.size(), layout)) : Button.disabled("Latest"));
-        buttons.add(typing ? new Button("Cancel typing", session::cancelInput) : Button.disabled("Cancel typing"));
+        buttons.add(Button.when("▲", scroll > 0, () -> scrollBy(-visible, layout)));
+        buttons.add(Button.when("▼", !following, () -> scrollBy(visible, layout)));
+        buttons.add(Button.when("Latest", !following, () -> scrollBy(rows.size(), layout)));
+        buttons.add(Button.when("Cancel typing", typing, session::cancelInput));
         buttons.add(new Button("Close", session::requestClose));
         layout.buttons(0, buttons, out);
     }
 
     private void askForCommand() {
         if (!session.awaitingInput()) {
-            session.requestTypedInput("Type a console command in chat, without /.", this::run);
+            session.requestInput("Type a console command in chat, without /.", null, this::run);
         }
     }
 

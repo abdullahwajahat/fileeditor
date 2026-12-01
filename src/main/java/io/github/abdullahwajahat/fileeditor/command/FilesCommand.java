@@ -25,15 +25,7 @@ import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.entity.Player;
 
-/**
- * /files                 open the screen (or bring it back in front of you)
- * /files &lt;path&gt;          open a folder or file directly
- * /files close|recenter|cancel|reload
- * /files access ...      give or take away other players' access
- *
- * <p>Only players in allowed-players, and players they gave access to, may use any
- * of it; "access" is only for players in allowed-players. The console may reload.
- */
+// /files [path | close | recenter | cancel | reload], and /files access for owners
 public final class FilesCommand implements TabExecutor {
     private static final List<String> SUBCOMMANDS = List.of("close", "recenter", "cancel", "reload");
 
@@ -69,7 +61,7 @@ public final class FilesCommand implements TabExecutor {
             manageAccess(player, args);
             return true;
         }
-        if (plugin.files() == null) {
+        if (plugin.files(player) == null) {
             player.sendMessage(Component.text("FileEditor is not set up; check files.root in its config.",
                     NamedTextColor.RED));
             return true;
@@ -105,7 +97,7 @@ public final class FilesCommand implements TabExecutor {
             } else {
                 EditorSession session = plugin.sessions().getOrCreate(player);
                 session.info("Aim and click. Scroll the hotbar to scroll. Double-sneak to re-centre.");
-                session.show(new BrowserView(session, plugin.files().root()));
+                session.show(new BrowserView(session, plugin.files(player).root()));
             }
             return true;
         }
@@ -114,7 +106,6 @@ public final class FilesCommand implements TabExecutor {
         return true;
     }
 
-    /** /files access add|remove &lt;player&gt; and /files access list, for owners (AccessControl checks it too). */
     private void manageAccess(Player player, String[] args) {
         if (!plugin.isOwner(player)) {
             player.sendMessage(Component.text("Only players listed in FileEditor's config.yml can manage access.",
@@ -133,11 +124,20 @@ public final class FilesCommand implements TabExecutor {
                     return;
                 }
                 String targetName = target.getName() == null ? args[2] : target.getName();
-                plugin.access().grant(id, name, target.getUniqueId(), targetName);
+                String code = plugin.access().requestGrant(id, name, target.getUniqueId(), targetName);
+                player.sendMessage(Component.text("To give " + targetName + " access, type this within a minute: "
+                        + "/files access confirm " + code, NamedTextColor.GOLD));
+            } else if (action.equals("confirm") && args.length == 3) {
+                GrantedPlayers.Grant added = plugin.access().confirmGrant(id, name, args[2]);
+                String targetName = added.name();
                 plugin.getLogger().info(name + " gave " + targetName + " access to FileEditor");
                 player.sendMessage(Component.text(targetName + " can now use /files. They can't give access "
                         + "to anyone else.", NamedTextColor.GREEN));
-                notifyTarget(target.getUniqueId(), name + " gave you access to FileEditor. Open it with /files.");
+                if (plugin.grantsNothing()) {
+                    player.sendMessage(Component.text("They can't open anything yet: list the folders they may use "
+                            + "under granted-folders in config.yml.", NamedTextColor.YELLOW));
+                }
+                notifyTarget(added.id(), name + " gave you access to FileEditor. Open it with /files.");
             } else if (action.equals("remove") && args.length == 3) {
                 GrantedPlayers.Grant removed = plugin.access().revoke(id, name, args[2]);
                 plugin.getLogger().info(name + " took away " + removed.name() + "'s access to FileEditor");
@@ -167,7 +167,6 @@ public final class FilesCommand implements TabExecutor {
         return online != null ? online : plugin.getServer().getOfflinePlayerIfCached(name);
     }
 
-    /** Tells the player if they're online, and shows or hides the commands for them. */
     private void notifyTarget(UUID id, String message) {
         Player target = plugin.getServer().getPlayer(id);
         if (target != null) {
@@ -201,7 +200,7 @@ public final class FilesCommand implements TabExecutor {
     }
 
     private void openPath(Player player, String typed) {
-        FileAccess files = plugin.files();
+        FileAccess files = plugin.files(player);
         try {
             Path path = files.resolve(typed);
             if (!Files.exists(path)) {
@@ -234,7 +233,7 @@ public final class FilesCommand implements TabExecutor {
         if (args.length > 1 && args[0].equalsIgnoreCase("access") && plugin.isOwner(sender)) {
             return completeAccess((Player) sender, args);
         }
-        if (args.length != 1 || plugin.files() == null || !plugin.isAllowed(sender)) {
+        if (args.length != 1 || plugin.files(sender) == null || !plugin.isAllowed(sender)) {
             return List.of();
         }
         String typed = args[0].replace('\\', '/');
@@ -251,10 +250,11 @@ public final class FilesCommand implements TabExecutor {
         String folder = slash >= 0 ? typed.substring(0, slash + 1) : "";
         String prefix = typed.substring(folder.length()).toLowerCase(Locale.ROOT);
         try {
-            Path dir = plugin.files().resolve(folder);
-            for (FileAccess.Entry entry : plugin.files().list(dir)) {
+            FileAccess files = plugin.files(sender);
+            Path dir = files.resolve(folder);
+            for (FileAccess.Entry entry : files.list(dir)) {
                 if (entry.name().toLowerCase(Locale.ROOT).startsWith(prefix) && !entry.name().contains(" ")
-                        && !plugin.files().isBlocked(entry.path(), entry.directory())) {
+                        && !files.isBlocked(entry.path(), entry.directory())) {
                     out.add(folder + entry.name() + (entry.directory() ? "/" : ""));
                 }
                 if (out.size() >= 50) {

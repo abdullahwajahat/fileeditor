@@ -10,10 +10,22 @@ import java.util.Deque;
 import java.util.List;
 
 /**
- * An open text file: its lines plus what is needed to write it back the way it
- * was (encoding, line separator, final newline, byte order mark).
+ * An open text file: its lines plus what is needed to write it back the way it was (encoding, line separator,
+ * final newline, byte order mark).
  */
 public final class TextDocument {
+    static final int MAX_LINES = 50_000;
+    private static final long MAX_CHARS = 4_000_000;
+
+    /** The text would get so big that it could take the server down. */
+    public static final class TooBig extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        TooBig() {
+            super("That would make the file too big.");
+        }
+    }
+
     private final Path path;
     private final String relativePath;
     private final boolean readOnly;
@@ -50,14 +62,12 @@ public final class TextDocument {
         this.historyLimit = historyLimit;
     }
 
-    /** Splits UTF-8 file text into lines. */
     public static TextDocument parse(Path path, String relativePath, String content, boolean readOnly,
             long diskModified, long diskSize, int historyLimit) {
         return parse(path, relativePath, content, StandardCharsets.UTF_8, readOnly, diskModified, diskSize,
                 historyLimit);
     }
 
-    /** Splits file text into lines, remembering its encoding, line separator and final newline. */
     public static TextDocument parse(Path path, String relativePath, String content, Charset charset,
             boolean readOnly, long diskModified, long diskSize, int historyLimit) {
         boolean bom = content.startsWith("﻿");
@@ -75,7 +85,6 @@ public final class TextDocument {
                 true, diskModified, diskSize, historyLimit);
     }
 
-    /** A UTF-8 file that does not exist yet, starting with {@code initial}; it is created on the first save. */
     public static TextDocument blank(Path path, String relativePath, List<String> initial, int historyLimit) {
         List<String> lines = new ArrayList<>(initial);
         if (lines.isEmpty()) {
@@ -89,7 +98,6 @@ public final class TextDocument {
         return blank(path, relativePath, List.of(""), historyLimit);
     }
 
-    /** The file text with its original separator, final newline and BOM (not yet encoded). */
     public String serialize() {
         String body = String.join(separator, lines) + (trailingNewline ? separator : "");
         return bom ? "﻿" + body : body;
@@ -123,7 +131,6 @@ public final class TextDocument {
         return List.copyOf(lines.subList(start, Math.min(lines.size(), start + count)));
     }
 
-    /** A copy of every line, for scanning (indent style, search). */
     public List<String> allLines() {
         return List.copyOf(lines);
     }
@@ -145,11 +152,13 @@ public final class TextDocument {
     }
 
     public void setLine(int index, String text) {
+        checkFits(List.of(text));
         snapshot();
         lines.set(index, text);
     }
 
     public void insertLine(int index, String text) {
+        checkFits(List.of(text));
         snapshot();
         lines.add(index, text);
     }
@@ -162,13 +171,26 @@ public final class TextDocument {
         }
     }
 
-    /** Replaces {@code count} lines starting at {@code start} with {@code replacement}, as one undo step. */
     public void replaceLines(int start, int count, List<String> replacement) {
+        checkFits(replacement);
         snapshot();
         lines.subList(start, start + count).clear();
         lines.addAll(start, replacement);
         if (lines.isEmpty()) {
             lines.add("");
+        }
+    }
+
+    private void checkFits(List<String> added) {
+        long chars = 0;
+        for (String line : lines) {
+            chars += line.length() + 1;
+        }
+        for (String line : added) {
+            chars += line.length() + 1;
+        }
+        if (lines.size() + (long) added.size() > 2L * MAX_LINES || chars > 2 * MAX_CHARS) {
+            throw new TooBig();
         }
     }
 
@@ -200,7 +222,6 @@ public final class TextDocument {
         return true;
     }
 
-    /** Called after the file was written. */
     public void markSaved(long modified, long size) {
         savedLines = List.copyOf(lines);
         existsOnDisk = true;
@@ -217,7 +238,6 @@ public final class TextDocument {
         lines.addAll(snapshot);
     }
 
-    /** Remembers the current text for Undo; any new change forgets what Redo could bring back. */
     private void snapshot() {
         history.addLast(List.copyOf(lines));
         while (history.size() > historyLimit) {

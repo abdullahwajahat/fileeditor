@@ -3,15 +3,11 @@ package io.github.abdullahwajahat.fileeditor.session;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Text operations behind the Indent and Outdent buttons. Pure functions, so they are easy to test. */
+/** Text operations behind the Indent and Outdent buttons. */
 public final class LineTools {
     private LineTools() {
     }
 
-    /**
-     * Guesses one indent step for a file: a tab if any line starts with a tab,
-     * otherwise the smallest space indent used (2 to 8), otherwise {@code fallback}.
-     */
     public static String indentUnit(List<String> lines, int fallback) {
         int smallest = Integer.MAX_VALUE;
         int scanned = 0;
@@ -34,7 +30,6 @@ public final class LineTools {
         return " ".repeat(width);
     }
 
-    /** Adds one indent step to every non-empty line. */
     public static List<String> indent(List<String> lines, String unit) {
         List<String> out = new ArrayList<>(lines.size());
         for (String line : lines) {
@@ -43,7 +38,6 @@ public final class LineTools {
         return out;
     }
 
-    /** Removes up to one indent step (a tab, or up to that many spaces) from every line. */
     public static List<String> outdent(List<String> lines, String unit) {
         int width = unit.equals("\t") ? 4 : unit.length();
         List<String> out = new ArrayList<>(lines.size());

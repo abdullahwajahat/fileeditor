@@ -331,8 +331,9 @@ class FileAccessTest {
     void unsupportedFilesCanBeRenamedAndDeleted() throws Exception {
         Files.write(server.resolve("old.jar"), new byte[] {'P', 'K', 0, 1});
         Path jar = files.rename(files.root().resolve("old.jar"), "new.jar", "tester");
-        jar = files.rename(jar, "new.jar.disabled", "tester");
-        jar = files.rename(jar, "back.jar", "tester");
+        Path off = files.rename(jar, "new.jar.disabled", "tester");
+        assertThrows(FileAccessException.class, () -> files.rename(off, "back.jar", "tester"));
+        jar = off;
         Path trashed = files.trash(jar, "tester");
         assertFalse(Files.exists(jar));
         assertTrue(Files.exists(trashed));

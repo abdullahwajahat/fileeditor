@@ -17,7 +17,6 @@ public final class ConsoleAppender extends AbstractAppender {
         this.lines = lines;
     }
 
-    /** Starts listening. Run the result to stop. */
     public static Runnable attach(BiConsumer<ConsoleLog.Level, String> lines) {
         Logger root = (Logger) LogManager.getRootLogger();
         ConsoleAppender appender = new ConsoleAppender(lines);
@@ -29,7 +28,6 @@ public final class ConsoleAppender extends AbstractAppender {
         };
     }
 
-    /** Called on whichever thread logs; the event may be reused, so its text is taken right away. */
     @Override
     public void append(LogEvent event) {
         if (!event.getLevel().isMoreSpecificThan(Level.INFO)) {

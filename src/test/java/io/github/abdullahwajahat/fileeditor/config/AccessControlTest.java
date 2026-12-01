@@ -65,6 +65,40 @@ class AccessControlTest {
     }
 
     @Test
+    void givingAccessTakesTheCodeOnlyTheOwnerSees() throws Exception {
+        String code = access.requestGrant(OWNER, "Owner", FRIEND, "Friend");
+        assertFalse(access.isAllowed(FRIEND, "Friend"));
+        assertThrows(AccessControl.Refused.class, () -> access.confirmGrant(FRIEND, "Friend", code));
+        assertThrows(AccessControl.Refused.class, () -> access.confirmGrant(OWNER, "Owner", "000000"));
+        // One wrong guess and the code is gone.
+        assertThrows(AccessControl.Refused.class, () -> access.confirmGrant(OWNER, "Owner", code));
+        assertFalse(access.isAllowed(FRIEND, "Friend"));
+        String again = access.requestGrant(OWNER, "Owner", FRIEND, "Friend");
+        assertEquals(FRIEND, access.confirmGrant(OWNER, "Owner", again).id());
+        assertTrue(access.isAllowed(FRIEND, "Friend"));
+        assertThrows(AccessControl.Refused.class, () -> access.confirmGrant(OWNER, "Owner", again));
+        assertThrows(AccessControl.Refused.class, () -> access.requestGrant(FRIEND, "Friend", STRANGER, "Stranger"));
+    }
+
+    @Test
+    void aNameBelongsToTheFirstAccountThatUsedIt() throws Exception {
+        OwnerNames names = new OwnerNames(temp.resolve(OwnerNames.FILE_NAME));
+        AccessControl byName = new AccessControl(control(List.of("boss"), null).config(), new GrantedPlayers(file), names);
+        assertFalse(byName.isOwner(OWNER, "Boss"));
+        names.remember("Boss", OWNER);
+        names.remember("BOSS", STRANGER);
+        assertTrue(byName.isOwner(OWNER, "Boss"));
+        assertFalse(byName.isOwner(STRANGER, "Boss"));
+        assertFalse(byName.isOwner(OWNER, "NewName"));
+        OwnerNames reloaded = new OwnerNames(temp.resolve(OwnerNames.FILE_NAME));
+        assertTrue(reloaded.belongsTo("boss", OWNER));
+        assertFalse(reloaded.belongsTo("boss", STRANGER));
+        assertFalse(control(List.of("boss"), null).isOwner(OWNER, "Boss"));
+        names.remember("bad name", STRANGER);
+        assertEquals(1, Files.readAllLines(temp.resolve(OwnerNames.FILE_NAME)).size());
+    }
+
+    @Test
     void accessIsByIdNotByName() throws Exception {
         access.grant(OWNER, "Owner", FRIEND, "Friend");
         assertFalse(access.isAllowed(STRANGER, "Friend"));

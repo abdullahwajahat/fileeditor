@@ -21,21 +21,11 @@ import org.bukkit.util.Vector;
 import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
 
-/**
- * A flat, upright panel of text displays floating in front of one player.
- *
- * <p>The displays are hidden from everyone else ({@code setVisibleByDefault(false)}
- * plus {@code showEntity}) and never saved to the world. Each tick the player's
- * line of sight is intersected with the panel's plane; the clickable element
- * under that point is the "hovered" one, and a click runs its action.
- */
+/** A flat, upright panel of text displays floating in front of one player. */
 public final class Screen {
-    /** Scoreboard tag on every display, so strays are easy to find with /kill @e[tag=...]. */
     public static final String TAG = "fileeditor_display";
-    /** One font pixel of a text display at scale 1 is 1/40 of a block. */
     private static final double BLOCKS_PER_PIXEL = 1.0 / 40.0;
     private static final int LINE_HEIGHT = 10;
-    /** Width and height of the hitbox, in blocks. */
     private static final float GRIP_SIZE = 2f;
 
     private final Plugin plugin;
@@ -83,7 +73,6 @@ public final class Screen {
         place();
     }
 
-    /** Moves the panel back in front of the player, facing them. */
     public void recenter() {
         despawnAll();
         place();
@@ -94,7 +83,6 @@ public final class Screen {
         updatePointer();
     }
 
-    /** How far the player's eyes have moved since the panel was placed. */
     public double drift() {
         Location eye = player.getEyeLocation();
         if (eye.getWorld() != world) {
@@ -103,7 +91,6 @@ public final class Screen {
         return eye.toVector().distance(eyeAtOpen);
     }
 
-    /** Shows exactly these elements, reusing displays whose key is unchanged. */
     public void render(List<ElementSpec> specs) {
         Set<String> keep = new HashSet<>();
         for (ElementSpec spec : specs) {
@@ -151,7 +138,6 @@ public final class Screen {
         return hovered == null ? null : hovered.spec;
     }
 
-    /** Recomputes what the player is looking at. Call every tick. */
     public void updatePointer() {
         double[] hit = pointer();
         Element found = null;
@@ -215,7 +201,6 @@ public final class Screen {
         player.showEntity(plugin, grip);
     }
 
-    /** Removes every display. The screen can't be used afterwards. */
     public void destroy() {
         despawnAll();
         elements.clear();

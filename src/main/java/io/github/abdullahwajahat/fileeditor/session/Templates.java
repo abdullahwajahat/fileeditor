@@ -7,7 +7,6 @@ import java.util.Locale;
 public final class Templates {
     /** @param extension added to the typed name when it has none ("" for none) */
     public record Template(String label, String extension, List<String> lines) {
-        /** Adds the extension if the typed name has none. */
         public String fileName(String typed) {
             String name = typed.strip();
             if (extension.isEmpty() || name.toLowerCase(Locale.ROOT).endsWith(extension)) {
@@ -16,7 +15,6 @@ public final class Templates {
             return name.contains(".") ? name : name + extension;
         }
 
-        /** The template's lines for a file called {@code fileName}. */
         public List<String> linesFor(String fileName) {
             int dot = fileName.lastIndexOf('.');
             String name = dot > 0 ? fileName.substring(0, dot) : fileName;

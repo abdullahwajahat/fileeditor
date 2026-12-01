@@ -12,13 +12,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.entity.Player;
 
-/**
- * /console: opens the console page on the screen, where commands can be typed.
- *
- * <p>Only for players in allowed-players, not for players they gave access to. The
- * command itself never runs anything, so it doesn't matter if something else runs
- * it as an owner: that only opens the page in front of them.
- */
+/** /console: opens the console page on the screen, where commands can be typed. */
 public final class ConsoleCommand implements TabExecutor {
     private final FileEditorPlugin plugin;
     private final ConsoleLog log;

@@ -3,18 +3,7 @@ package io.github.abdullahwajahat.fileeditor.files;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/**
- * Small glob matcher for paths written with "/". Java's PathMatcher uses the
- * platform's separator, so the same config would behave differently on Windows.
- *
- * <ul>
- *   <li>{@code *} matches anything inside one folder name</li>
- *   <li>{@code **} matches across folders; {@code **}{@code /} may also match nothing</li>
- *   <li>{@code ?} matches one character</li>
- * </ul>
- *
- * Matching ignores case, so "Logs/x" is blocked by "logs/**" on Windows too.
- */
+/** Small glob matcher for paths written with "/". */
 public final class Glob {
     private final List<Pattern> patterns;
 
@@ -22,7 +11,6 @@ public final class Glob {
         this.patterns = globs.stream().map(Glob::toRegex).toList();
     }
 
-    /** {@code relativePath} uses "/" and has no leading slash. */
     public boolean matches(String relativePath, boolean directory) {
         for (Pattern p : patterns) {
             if (p.matcher(relativePath).matches()) {

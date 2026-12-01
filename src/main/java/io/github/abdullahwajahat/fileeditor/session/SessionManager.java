@@ -7,7 +7,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.entity.Player;
 
-/** Open editor sessions by player. Chat events read it off the main thread. */
+/** Open editor sessions by player. */
 public final class SessionManager {
     private final FileEditorPlugin plugin;
     private final Map<UUID, EditorSession> sessions = new ConcurrentHashMap<>();
@@ -20,7 +20,6 @@ public final class SessionManager {
         return sessions.get(player.getUniqueId());
     }
 
-    /** Returns the player's session, starting one (with no view yet) if needed. */
     public EditorSession getOrCreate(Player player) {
         return sessions.computeIfAbsent(player.getUniqueId(), id -> new EditorSession(plugin, player));
     }

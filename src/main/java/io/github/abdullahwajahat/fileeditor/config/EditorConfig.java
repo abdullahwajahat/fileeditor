@@ -29,14 +29,10 @@ public record EditorConfig(
         double followDistance,
         List<AfterSave> afterSave) {
 
-    /** A command offered (as a Reload button) after saving a file matching {@code glob}. */
+    /** A command offered (as a Reload button) after saving a file matching glob. */
     public record AfterSave(Glob glob, String command) {
     }
 
-    /**
-     * Whether this player may use FileEditor at all. Entries in allowed-players
-     * are UUIDs or player names; UUIDs are safer because names can change.
-     */
     public boolean isAllowed(UUID id, String name) {
         String uuid = id.toString().toLowerCase(Locale.ROOT);
         String lowerName = name.toLowerCase(Locale.ROOT);
@@ -53,6 +49,10 @@ public record EditorConfig(
         String fileName = relativePath.substring(relativePath.lastIndexOf('/') + 1);
         int dot = fileName.lastIndexOf('.');
         String name = dot > 0 ? fileName.substring(0, dot) : fileName;
+        // The path ends up inside a command, so it must not be able to add arguments to it.
+        if (!relativePath.matches("[\\w./-]+")) {
+            return null;
+        }
         for (AfterSave rule : afterSave) {
             if (rule.glob().matches(relativePath, false)) {
                 return rule.command().replace("{file}", relativePath).replace("{name}", name);

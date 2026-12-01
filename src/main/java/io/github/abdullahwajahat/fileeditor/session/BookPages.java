@@ -5,21 +5,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/**
- * Turns file lines into Book and Quill pages and back.
- *
- * <p>Whole lines are packed onto pages, so a page break is always a line break.
- * Pages are kept short enough to fit the book screen (about 13 wrapped rows of
- * 114 pixels) and the game's limits (1024 characters per page, 100 pages).
- * Unlike chat, a book keeps spaces exactly, so indentation survives.
- */
+/** Turns file lines into Book and Quill pages and back. */
 public final class BookPages {
     public static final int MAX_PAGE_CHARS = 1024;
     public static final int MAX_PAGES = 100;
     private static final int PAGE_WIDTH = 114;
     private static final int PAGE_ROWS = 13;
 
-    /** @param lineCount how many of the given lines made it into {@code pages} */
+    /** @param lineCount how many of the given lines made it into pages */
     public record Packed(List<String> pages, int lineCount) {
     }
 
@@ -60,7 +53,7 @@ public final class BookPages {
         return new Packed(pages, used);
     }
 
-    /** Each page's lines, in order. A page break counts as a line break. */
+    /** Each page's lines, in order. */
     public static List<String> unpack(List<String> pages) {
         List<String> lines = new ArrayList<>();
         for (String page : pages) {

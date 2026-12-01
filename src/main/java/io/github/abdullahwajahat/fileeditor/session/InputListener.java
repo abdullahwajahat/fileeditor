@@ -8,6 +8,7 @@ import java.util.List;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -33,11 +34,8 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.meta.WritableBookMeta;
 
 /**
- * Turns normal player actions into screen input while a screen is open:
- * clicking presses what you look at, scrolling the hotbar scrolls, a double
- * sneak re-centres, and chat answers prompts. Clicks are cancelled so they
- * don't break blocks or hit mobs. Also keeps the editor's Book and Quill from
- * leaving the player's hotbar.
+ * Turns normal player actions into screen input while a screen is open: clicking presses what you look at,
+ * scrolling the hotbar scrolls, a double sneak re-centres, and chat answers prompts.
  */
 public final class InputListener implements Listener {
     private final FileEditorPlugin plugin;
@@ -58,6 +56,8 @@ public final class InputListener implements Listener {
         }
         // Right-clicking the editor book must reach the game so the book opens.
         if (session.inBookMode() && event.getAction().isRightClick() && plugin.isEditorBook(event.getItem())) {
+            // Only open it. On a lectern or shelf, anyone could read it.
+            event.setUseInteractedBlock(Event.Result.DENY);
             return;
         }
         event.setCancelled(true);
@@ -78,7 +78,6 @@ public final class InputListener implements Listener {
         }
     }
 
-    /** Left-clicking while a mob is in reach is an attack, not an interact. */
     @EventHandler(priority = EventPriority.LOW)
     public void onAttack(EntityDamageByEntityEvent event) {
         if (event.getDamager() instanceof Player player) {
@@ -90,7 +89,6 @@ public final class InputListener implements Listener {
         }
     }
 
-    /** Comes before the damage, and also for things that can't be damaged, like the scroll bar's hitbox. */
     @EventHandler(priority = EventPriority.LOW)
     public void onPreAttack(PrePlayerAttackEntityEvent event) {
         EditorSession session = session(event.getPlayer());
@@ -108,7 +106,6 @@ public final class InputListener implements Listener {
         }
     }
 
-    /** Backup for creative mode, where a click can break a block instantly. */
     @EventHandler(priority = EventPriority.LOW)
     public void onBreak(BlockBreakEvent event) {
         if (session(event.getPlayer()) != null) {
@@ -242,10 +239,10 @@ public final class InputListener implements Listener {
         }
     }
 
-    /** Removes an editor book left over from a crash or restart. */
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         plugin.removeEditorBooks(event.getPlayer());
+        plugin.rememberOwner(event.getPlayer());
     }
 
     // ---- closing ----

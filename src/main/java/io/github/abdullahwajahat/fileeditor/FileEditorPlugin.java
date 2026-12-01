@@ -6,6 +6,7 @@ import io.github.abdullahwajahat.fileeditor.command.FilesCommand;
 import io.github.abdullahwajahat.fileeditor.config.AccessControl;
 import io.github.abdullahwajahat.fileeditor.config.EditorConfig;
 import io.github.abdullahwajahat.fileeditor.config.GrantedPlayers;
+import io.github.abdullahwajahat.fileeditor.config.OwnerNames;
 import io.github.abdullahwajahat.fileeditor.console.ConsoleAppender;
 import io.github.abdullahwajahat.fileeditor.console.ConsoleLog;
 import io.github.abdullahwajahat.fileeditor.files.FileAccess;
@@ -13,6 +14,7 @@ import io.github.abdullahwajahat.fileeditor.session.InputListener;
 import io.github.abdullahwajahat.fileeditor.session.SessionManager;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.logging.Level;
 import org.bukkit.Material;
@@ -27,13 +29,16 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /**
- * Lets the players listed in config.yml browse and edit server files on a
- * floating screen of text displays, without leaving the game.
+ * Lets the players listed in config.yml browse and edit server files on a floating screen of text displays,
+ * without leaving the game.
  */
 public final class FileEditorPlugin extends JavaPlugin {
     private EditorConfig editorConfig;
     private AccessControl access;
     private FileAccess files;
+    private FileAccess limitedFiles;
+    private OwnerNames ownerNames;
+    private boolean trustLogins;
     private SessionManager sessions;
     private NamespacedKey bookKey;
     /** Stops listening to the console; null if that couldn't be started. */
@@ -88,11 +93,6 @@ public final class FileEditorPlugin extends JavaPlugin {
         }
     }
 
-    /**
-     * Re-reads config.yml and refreshes everyone's command list (so the
-     * commands appear or disappear for players added or removed). Returns an
-     * error message, or null if it worked.
-     */
     public String reloadSettings() {
         reloadConfig();
         editorConfig = EditorConfig.load(getConfig());
@@ -106,33 +106,50 @@ public final class FileEditorPlugin extends JavaPlugin {
         } catch (IOException e) {
             getLogger().severe("Players given access in game have none until this is fixed: " + e.getMessage());
         }
-        access = new AccessControl(editorConfig, granted);
+        ownerNames = null;
+        try {
+            ownerNames = new OwnerNames(getDataFolder().toPath().resolve(OwnerNames.FILE_NAME));
+        } catch (IOException e) {
+            getLogger().severe("Names in allowed-players don't count until this is fixed: " + e.getMessage());
+        }
+        // In offline mode anyone can join under an owner's name.
+        trustLogins = getServer().getOnlineMode() || getConfig().getBoolean("allow-offline-mode", false);
+        if (!trustLogins) {
+            getLogger().severe("FileEditor is off because this server is in offline mode, where anyone can join as "
+                    + "an owner. If a proxy or login plugin checks accounts, set allow-offline-mode: true.");
+        }
+        access = new AccessControl(editorConfig, granted, ownerNames);
         for (Player player : getServer().getOnlinePlayers()) {
+            rememberOwner(player);
             player.updateCommands();
         }
         try {
             Path serverDir = Path.of("").toAbsolutePath();
             files = new FileAccess(serverDir, editorConfig, getDataFolder().toPath(), getLogger());
+            limitedFiles = new FileAccess(serverDir, editorConfig, getDataFolder().toPath(), getLogger(),
+                    getConfig().getStringList("granted-folders"));
             return null;
         } catch (IOException | RuntimeException e) {
             files = null;
+            limitedFiles = null;
             return e.getMessage();
         }
     }
 
-    /**
-     * Only players in allowed-players, and players they gave access to, may use
-     * FileEditor. The console may only reload.
-     */
+    /** Only players in allowed-players, and players they gave access to, may use FileEditor. */
     public boolean isAllowed(CommandSender sender) {
-        return sender instanceof Player player && access != null
+        return trustLogins && sender instanceof Player player && access != null
                 && access.isAllowed(player.getUniqueId(), player.getName());
     }
 
     /** Only players in allowed-players may give access to others. */
     public boolean isOwner(CommandSender sender) {
-        return sender instanceof Player player && access != null
+        return trustLogins && sender instanceof Player player && access != null
                 && access.isOwner(player.getUniqueId(), player.getName());
+    }
+
+    public boolean grantsNothing() {
+        return getConfig().getStringList("granted-folders").isEmpty();
     }
 
     public AccessControl access() {
@@ -144,8 +161,22 @@ public final class FileEditorPlugin extends JavaPlugin {
     }
 
     /** Null if files.root is invalid. */
-    public FileAccess files() {
-        return files;
+    public FileAccess files(CommandSender sender) {
+        return isOwner(sender) ? files : limitedFiles;
+    }
+
+    public void rememberOwner(Player player) {
+        String name = player.getName();
+        if (!trustLogins || ownerNames == null
+                || !editorConfig.allowedPlayers().contains(name.toLowerCase(Locale.ROOT))) {
+            return;
+        }
+        try {
+            ownerNames.remember(name, player.getUniqueId());
+            player.updateCommands();
+        } catch (IOException e) {
+            getLogger().log(Level.SEVERE, "Could not save " + OwnerNames.FILE_NAME, e);
+        }
     }
 
     public SessionManager sessions() {
@@ -154,7 +185,6 @@ public final class FileEditorPlugin extends JavaPlugin {
 
     // ---- the Book and Quill handed out by the Book button ----
 
-    /** Marks the editor's Book and Quill so it can be recognised and taken back. */
     public NamespacedKey bookKey() {
         return bookKey;
     }
@@ -168,7 +198,6 @@ public final class FileEditorPlugin extends JavaPlugin {
         return meta != null && meta.getPersistentDataContainer().has(bookKey, PersistentDataType.BYTE);
     }
 
-    /** Removes every editor book from the player's inventory and cursor. */
     public void removeEditorBooks(Player player) {
         PlayerInventory inv = player.getInventory();
         for (int i = 0; i < inv.getSize(); i++) {

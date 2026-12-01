@@ -7,11 +7,7 @@ import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 
-/**
- * Light colouring for config files: comments grey, keys aqua, numbers and
- * booleans gold, quoted strings green. It works line by line and only aims to
- * make files easier to read, not to validate them.
- */
+/** Light colouring for config files: comments grey, keys aqua, numbers and booleans gold, quoted strings green. */
 public final class Syntax {
     private static final Pattern NUMBER = Pattern.compile("-?\\d+(\\.\\d+)?([eE][-+]?\\d+)?");
     private static final TextColor KEY = NamedTextColor.AQUA;
@@ -42,7 +38,6 @@ public final class Syntax {
         return Kind.PLAIN;
     }
 
-    /** Colour for a file name in the browser, by type. */
     public static TextColor fileColor(String fileName) {
         return switch (kindOf(fileName)) {
             case YAML -> NamedTextColor.AQUA;
@@ -63,10 +58,6 @@ public final class Syntax {
         };
     }
 
-    /**
-     * Skript: comments grey, section lines ending in ":" (events, commands,
-     * trigger:, if ...:) gold, "strings" green and {variables} aqua.
-     */
     private static Component skript(String line) {
         String trimmed = line.stripLeading();
         if (trimmed.startsWith("#")) {
@@ -104,7 +95,6 @@ public final class Syntax {
         return b.build();
     }
 
-    /** Index of a "#" comment outside strings and variables ("##" is an escaped #), or -1. */
     private static int skriptComment(String line) {
         boolean inString = false;
         int braces = 0;
@@ -141,7 +131,6 @@ public final class Syntax {
         return keyValue(line, sep, "#");
     }
 
-    /** "  - key: value  # comment" style lines. */
     private static Component keyValue(String line, char separator, String commentMark) {
         TextComponent.Builder b = Component.text();
         int i = 0;
@@ -172,7 +161,6 @@ public final class Syntax {
         return b.build();
     }
 
-    /** Separator outside quotes, followed by a space or the end (so URLs like http://x aren't split). */
     private static int findSeparator(String text, char separator) {
         char quote = 0;
         for (int i = 0; i < text.length(); i++) {

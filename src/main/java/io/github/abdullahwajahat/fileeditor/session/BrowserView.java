@@ -16,19 +16,12 @@ import java.util.Map;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 
-/**
- * Lists one folder. Click an entry to select it and click it again to open it;
- * sneak and click another to select everything in between. Files that can't be
- * opened are greyed out but can be selected, renamed and deleted like any other.
- * Delete moves the selection to FileEditor's trash folder rather than erasing it.
- */
+/** Lists one folder. */
 public final class BrowserView extends View {
     private final Path dir;
     private List<FileAccess.Entry> entries = List.of();
     private final FileSelection selection = new FileSelection();
-    /** Whether each file shown so far can be opened; filled in as rows are drawn. */
     private final Map<Path, Boolean> supported = new HashMap<>();
-    /** Set after the first Delete click; the second click deletes. */
     private boolean confirmDelete;
 
     public BrowserView(EditorSession session, Path dir) {
@@ -102,11 +95,10 @@ public final class BrowserView extends View {
         boolean canDelete = edit && chosen.stream().anyMatch(e -> !e.readOnly());
 
         List<Button> top = new ArrayList<>();
-        top.add(scroll > 0 ? new Button("▲", () -> scrollBy(-layout.rows(), layout)) : Button.disabled("▲"));
-        top.add(scroll + layout.rows() < itemCount()
-                ? new Button("▼", () -> scrollBy(layout.rows(), layout)) : Button.disabled("▼"));
-        top.add(hasParent() ? new Button("Up", this::goUp) : Button.disabled("Up"));
-        top.add(sel != null && canOpen(sel) ? new Button("Open", () -> open(sel)) : Button.disabled("Open"));
+        top.add(Button.when("▲", scroll > 0, () -> scrollBy(-layout.rows(), layout)));
+        top.add(Button.when("▼", scroll + layout.rows() < itemCount(), () -> scrollBy(layout.rows(), layout)));
+        top.add(Button.when("Up", hasParent(), this::goUp));
+        top.add(Button.when("Open", sel != null && canOpen(sel), () -> open(sel)));
         top.add(new Button("Refresh", () -> {
             reload();
             session.info("Refreshed.");
@@ -115,13 +107,11 @@ public final class BrowserView extends View {
         layout.buttons(0, top, out);
 
         List<Button> bottom = new ArrayList<>();
-        bottom.add(edit ? new Button("New file", () -> session.show(new TemplateView(session, dir)))
-                : Button.disabled("New file"));
-        bottom.add(edit ? new Button("New folder", this::newFolder) : Button.disabled("New folder"));
-        bottom.add(edit && sel != null && !sel.directory()
-                && !session.files().isBlocked(sel.path(), false) ? new Button("Duplicate", () -> duplicate(sel))
-                : Button.disabled("Duplicate"));
-        bottom.add(canRename ? new Button("Rename", () -> rename(sel)) : Button.disabled("Rename"));
+        bottom.add(Button.when("New file", edit, () -> session.show(new TemplateView(session, dir))));
+        bottom.add(Button.when("New folder", edit, this::newFolder));
+        bottom.add(Button.when("Duplicate", edit && sel != null && !sel.directory() && !session.files().isBlocked(sel.path(), false),
+                () -> duplicate(sel)));
+        bottom.add(Button.when("Rename", canRename, () -> rename(sel)));
         bottom.add(canDelete ? Button.danger(confirmDelete ? "Confirm delete" : "Delete", () -> delete(chosen))
                 : Button.disabled("Delete"));
         layout.buttons(1, bottom, out);

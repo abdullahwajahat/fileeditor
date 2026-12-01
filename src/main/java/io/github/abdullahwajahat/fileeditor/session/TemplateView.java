@@ -13,7 +13,7 @@ import java.util.List;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 
-/** The New file screen: pick a type, then type a name in chat. The file is created on Save. */
+/** The New file screen: pick a type, then type a name in chat. */
 public final class TemplateView extends View {
     private final Path dir;
 
