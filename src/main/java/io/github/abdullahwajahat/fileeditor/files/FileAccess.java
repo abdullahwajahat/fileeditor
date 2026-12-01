@@ -1,6 +1,8 @@
 package io.github.abdullahwajahat.fileeditor.files;
 
 import io.github.abdullahwajahat.fileeditor.config.EditorConfig;
+import io.github.abdullahwajahat.fileeditor.config.GrantedPlayers;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -48,11 +50,6 @@ public final class FileAccess {
     private final Path backupDir;
     private final Path trashDir;
     private final Path dataDir;
-    /**
-     * FileEditor's own config.yml. It is always hidden, whatever the config
-     * says, so nobody can add themselves to allowed-players from in game.
-     */
-    private final Path ownConfig;
     private final Path auditLog;
     private final int historyLimit;
     private final Logger logger;
@@ -62,6 +59,8 @@ public final class FileAccess {
 
     /** How many bytes at the start of a file decide whether it is binary. */
     private static final int PROBE_BYTES = 8192;
+
+    private static final String OWN_CONFIG = "config.yml";
 
     public record Entry(Path path, String name, boolean directory, long size, boolean readOnly) {
     }
@@ -83,7 +82,6 @@ public final class FileAccess {
         this.backupDir = dataDir.resolve("backups");
         this.trashDir = dataDir.resolve("trash");
         this.auditLog = dataDir.resolve("edits.log");
-        this.ownConfig = dataDir.resolve("config.yml");
         this.historyLimit = config.undoLimit();
         this.logger = logger;
     }
@@ -119,9 +117,16 @@ public final class FileAccess {
         return path;
     }
 
-    /** True for FileEditor's own config.yml, which is never shown or changed in game. */
+    /**
+     * True for the files that decide who has access: FileEditor's own config.yml
+     * and granted.txt. They are never shown or changed in game.
+     */
     public boolean isHidden(Path path) {
-        return path.toAbsolutePath().normalize().equals(ownConfig);
+        Path full = path.toAbsolutePath().normalize();
+        Path name = full.getFileName();
+        return name != null && dataDir.equals(full.getParent())
+                && (name.toString().equalsIgnoreCase(OWN_CONFIG)
+                        || name.toString().equalsIgnoreCase(GrantedPlayers.FILE_NAME));
     }
 
     /**
@@ -134,13 +139,27 @@ public final class FileAccess {
         if (!normalized.startsWith(root)) {
             throw new FileAccessException("That path is outside the folder you can edit.");
         }
+        // Windows ignores dots at the end of a name, so "config.yml." would be config.yml
+        // without matching any rule written for it.
+        if (File.separatorChar == '\\') {
+            for (Path part : root.relativize(normalized)) {
+                if (part.toString().endsWith(".")) {
+                    throw new FileAccessException("Names can't end with a dot.");
+                }
+            }
+        }
         try {
             Path existing = normalized;
             while (existing != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
                 existing = existing.getParent();
             }
-            if (existing == null || !existing.toRealPath().startsWith(root)) {
+            Path real = existing == null ? null : existing.toRealPath();
+            if (real == null || !real.startsWith(root)) {
                 throw new FileAccessException("That path leads outside the folder you can edit.");
+            }
+            // By real path, so no other spelling or link can reach the access files.
+            if (isHidden(real)) {
+                throw new FileAccessException("No such file or folder.");
             }
         } catch (IOException e) {
             throw new FileAccessException("Could not check that path: " + e.getMessage(), e);

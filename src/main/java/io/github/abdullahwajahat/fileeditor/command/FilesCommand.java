@@ -1,6 +1,8 @@
 package io.github.abdullahwajahat.fileeditor.command;
 
 import io.github.abdullahwajahat.fileeditor.FileEditorPlugin;
+import io.github.abdullahwajahat.fileeditor.config.AccessControl;
+import io.github.abdullahwajahat.fileeditor.config.GrantedPlayers;
 import io.github.abdullahwajahat.fileeditor.files.FileAccess;
 import io.github.abdullahwajahat.fileeditor.files.FileAccessException;
 import io.github.abdullahwajahat.fileeditor.files.TextDocument;
@@ -12,8 +14,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
@@ -24,8 +28,10 @@ import org.bukkit.entity.Player;
  * /files                 open the screen (or bring it back in front of you)
  * /files &lt;path&gt;          open a folder or file directly
  * /files close|recenter|cancel|reload
+ * /files access ...      give or take away other players' access
  *
- * <p>Only players in allowed-players may use any of it; the console may reload.
+ * <p>Only players in allowed-players, and players they gave access to, may use any
+ * of it; "access" is only for players in allowed-players. The console may reload.
  */
 public final class FilesCommand implements TabExecutor {
     private static final List<String> SUBCOMMANDS = List.of("close", "recenter", "cancel", "reload");
@@ -56,6 +62,10 @@ public final class FilesCommand implements TabExecutor {
         }
         if (!plugin.isAllowed(player)) {
             player.sendMessage(Component.text("You are not allowed to use FileEditor.", NamedTextColor.RED));
+            return true;
+        }
+        if (args.length > 0 && args[0].equalsIgnoreCase("access")) {
+            manageAccess(player, args);
             return true;
         }
         if (plugin.files() == null) {
@@ -103,6 +113,92 @@ public final class FilesCommand implements TabExecutor {
         return true;
     }
 
+    /** /files access add|remove &lt;player&gt; and /files access list, for owners (AccessControl checks it too). */
+    private void manageAccess(Player player, String[] args) {
+        if (!plugin.isOwner(player)) {
+            player.sendMessage(Component.text("Only players listed in FileEditor's config.yml can manage access.",
+                    NamedTextColor.RED));
+            return;
+        }
+        String action = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "";
+        UUID id = player.getUniqueId();
+        String name = player.getName();
+        try {
+            if (action.equals("add") && args.length == 3) {
+                OfflinePlayer target = findPlayer(args[2]);
+                if (target == null) {
+                    player.sendMessage(Component.text("No player called " + args[2] + " has joined this server.",
+                            NamedTextColor.RED));
+                    return;
+                }
+                String targetName = target.getName() == null ? args[2] : target.getName();
+                plugin.access().grant(id, name, target.getUniqueId(), targetName);
+                plugin.getLogger().info(name + " gave " + targetName + " access to FileEditor");
+                player.sendMessage(Component.text(targetName + " can now use /files. They can't give access "
+                        + "to anyone else.", NamedTextColor.GREEN));
+                notifyTarget(target.getUniqueId(), name + " gave you access to FileEditor. Open it with /files.");
+            } else if (action.equals("remove") && args.length == 3) {
+                GrantedPlayers.Grant removed = plugin.access().revoke(id, name, args[2]);
+                plugin.getLogger().info(name + " took away " + removed.name() + "'s access to FileEditor");
+                player.sendMessage(Component.text(removed.name() + " can no longer use /files.",
+                        NamedTextColor.GREEN));
+                notifyTarget(removed.id(), "Your access to FileEditor was taken away.");
+            } else if (action.equals("list") && args.length == 2) {
+                List<GrantedPlayers.Grant> all = plugin.access().list(id, name);
+                player.sendMessage(Component.text(all.isEmpty() ? "Nobody was given access in game."
+                        : "Given access in game:", NamedTextColor.GOLD));
+                for (GrantedPlayers.Grant g : all) {
+                    player.sendMessage(Component.text("  " + g.name() + " (" + g.id() + "), by " + g.grantedBy(),
+                            NamedTextColor.GRAY));
+                }
+            } else {
+                player.sendMessage(Component.text("/files access add <player>, /files access remove <player> "
+                        + "or /files access list", NamedTextColor.GRAY));
+            }
+        } catch (AccessControl.Refused e) {
+            player.sendMessage(Component.text(e.getMessage(), NamedTextColor.RED));
+        }
+    }
+
+    /** An online player, or one this server already knows; never looks names up over the network. */
+    private OfflinePlayer findPlayer(String name) {
+        Player online = plugin.getServer().getPlayerExact(name);
+        return online != null ? online : plugin.getServer().getOfflinePlayerIfCached(name);
+    }
+
+    /** Tells the player if they're online, and shows or hides the commands for them. */
+    private void notifyTarget(UUID id, String message) {
+        Player target = plugin.getServer().getPlayer(id);
+        if (target != null) {
+            target.updateCommands();
+            target.sendMessage(Component.text(message, NamedTextColor.GOLD));
+        }
+    }
+
+    private List<String> completeAccess(Player player, String[] args) {
+        List<String> options = new ArrayList<>();
+        if (args.length == 2) {
+            options.addAll(List.of("add", "remove", "list"));
+        } else if (args.length == 3 && args[1].equalsIgnoreCase("add")) {
+            for (Player online : plugin.getServer().getOnlinePlayers()) {
+                if (player.canSee(online) && !plugin.isAllowed(online)) {
+                    options.add(online.getName());
+                }
+            }
+        } else if (args.length == 3 && args[1].equalsIgnoreCase("remove")) {
+            try {
+                for (GrantedPlayers.Grant g : plugin.access().list(player.getUniqueId(), player.getName())) {
+                    options.add(g.name());
+                }
+            } catch (AccessControl.Refused ignored) {
+                // Nothing to suggest.
+            }
+        }
+        String typed = args[args.length - 1].toLowerCase(Locale.ROOT);
+        options.removeIf(o -> !o.toLowerCase(Locale.ROOT).startsWith(typed));
+        return options;
+    }
+
     private void openPath(Player player, String typed) {
         FileAccess files = plugin.files();
         try {
@@ -134,11 +230,17 @@ public final class FilesCommand implements TabExecutor {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (args.length > 1 && args[0].equalsIgnoreCase("access") && plugin.isOwner(sender)) {
+            return completeAccess((Player) sender, args);
+        }
         if (args.length != 1 || plugin.files() == null || !plugin.isAllowed(sender)) {
             return List.of();
         }
         String typed = args[0].replace('\\', '/');
         List<String> out = new ArrayList<>();
+        if (plugin.isOwner(sender) && "access".startsWith(typed.toLowerCase(Locale.ROOT))) {
+            out.add("access");
+        }
         for (String sub : SUBCOMMANDS) {
             if (sub.startsWith(typed.toLowerCase(Locale.ROOT))) {
                 out.add(sub);

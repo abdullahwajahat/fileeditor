@@ -6,10 +6,11 @@ description: Browse and edit server files from inside the game on a floating scr
 author: abdullahwajahat
 
 # Access is not controlled by permissions. Only players listed under
-# allowed-players in plugins/FileEditor/config.yml can use these commands,
+# allowed-players in plugins/FileEditor/config.yml, and players they gave
+# access to with /files access add, can use these commands,
 # and the commands are hidden from everyone else.
 commands:
   files:
     description: Open the in-game file editor.
-    usage: /<command> [path | close | recenter | cancel | reload]
+    usage: /<command> [path | close | recenter | cancel | reload | access]
     aliases: [fe, fileeditor]

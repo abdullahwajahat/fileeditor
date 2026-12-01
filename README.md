@@ -26,9 +26,9 @@ other plugins.
 
 ## Who can use it
 
-Only the players listed under `allowed-players` in `plugins/FileEditor/config.yml`. There are no
-permission nodes: being op or having `*` doesn't help, and players not on the list don't even see
-`/files`, `/fe` or `/fileeditor` in tab-complete.
+Only the **owners** listed under `allowed-players` in `plugins/FileEditor/config.yml`, and players an
+owner gave access to in game. There are no permission nodes: being op or having `*` doesn't help, and
+everyone else doesn't even see `/files`, `/fe` or `/fileeditor` in tab-complete.
 
 ```yaml
 allowed-players:
@@ -40,6 +40,16 @@ Edit the list on the server itself (host panel, FTP), then run `/files reload` f
 FileEditor's own `config.yml` is **always hidden** in the editor and can't be opened, created, copied
 over or renamed onto, so nobody can add themselves from in game. The list starts empty, so nobody
 can use the plugin until you add someone.
+
+### Giving access in game
+
+Owners can let others in with `/files access add <player>` and take it away with `/files access remove
+<player>`. The player must be online or have joined before. Players given access can use everything
+else, but **can't give or take access**; neither can the console. Taking access away closes their screen
+at once, and unsaved changes are lost.
+
+They're saved by UUID in `plugins/FileEditor/granted.txt`, which is hidden and protected like
+`config.yml`. Removing an owner from `config.yml` doesn't remove the players they let in.
 
 ## Using it
 
@@ -126,7 +136,7 @@ The client also collapses runs of spaces inside a message into one, and a messag
 
 ## Commands
 
-All of these work only for players in `allowed-players`. The console can run `/files reload`.
+All of these work only for owners and players they gave access to. The console can run `/files reload`.
 
 | Command | What it does |
 | --- | --- |
@@ -136,12 +146,15 @@ All of these work only for players in `allowed-players`. The console can run `/f
 | `/files recenter` | Move the screen in front of you |
 | `/files cancel` | Cancel a chat prompt or a book edit |
 | `/files reload` | Reload `config.yml` (closes open screens and updates who can see the commands) |
+| `/files access add <player>` | Owners only: give a player access |
+| `/files access remove <player>` | Owners only: take away access given in game |
+| `/files access list` | Owners only: who was given access, and by whom |
 
 ## Safety
 
 Editing files gives a lot of power: `ops.json`, `server.properties`, Skript scripts (which can run
-console commands) and every plugin config are files. **Only list people you would trust with the
-console.** Within that:
+console commands) and every plugin config are files. **Only list people, or give access to people, you
+would trust with the console.** Within that:
 
 - **Sandbox.** Players can't leave `files.root` (default: the server folder). That covers `..` and
   symlinks pointing outside it.
@@ -149,8 +162,8 @@ console.** Within that:
   opened, even after being renamed or deleted to the trash. Blocked folders (`libraries/`, `versions/`,
   `cache/`) are hidden, and nothing in them can be renamed or deleted.
 - **Read-only paths.** `logs/` and the plugin's own backups can be viewed but not saved.
-- **Own config hidden.** `plugins/FileEditor/config.yml` (with the access list) can never be seen or
-  changed in game, whatever the config says.
+- **Own config hidden.** `plugins/FileEditor/config.yml` and `granted.txt` (who has access) can never be
+  seen or changed in game, whatever the config says.
 - **Only text.** Binary files (NUL bytes or many control characters) and files over 1 MB are refused.
   Characters a Latin-1 file can't hold (like emoji) are refused on Save instead of being turned into `?`.
   This covers worlds, databases and big logs.

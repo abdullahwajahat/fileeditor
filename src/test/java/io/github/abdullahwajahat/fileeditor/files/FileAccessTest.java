@@ -148,6 +148,68 @@ class FileAccessTest {
     }
 
     @Test
+    void accessFilesCannotBeReachedBySpellingThemDifferently() throws Exception {
+        Path dir = files.root().resolve("plugins/FileEditor");
+        for (boolean exist : new boolean[] {false, true}) {
+            if (exist) {
+                Files.writeString(dir.resolve("config.yml"), "original");
+                Files.writeString(dir.resolve("granted.txt"), "original");
+            }
+            Path other = dir.resolve(exist ? "b.txt" : "a.txt");
+            Files.writeString(other, "evil");
+            for (String name : List.of("config.yml", "CONFIG.YML", "granted.txt", "Granted.TXT")) {
+                refusesEverything(dir.resolve(name), other);
+                assertThrows(FileAccessException.class, () -> files.resolve("plugins/FileEditor/./" + name), name);
+                // Windows ignores trailing dots, so these would be the same files there.
+                if (java.io.File.separatorChar == '\\') {
+                    refusesEverything(dir.resolve(name + "."), other);
+                    refusesEverything(dir.resolve(name + "..."), other);
+                    refusesEverything(files.root().resolve("plugins/FileEditor./" + name), other);
+                    assertThrows(FileAccessException.class, () -> files.resolve("plugins/FileEditor/" + name + "."), name);
+                }
+            }
+            assertEquals("evil", Files.readString(other));
+            List<String> names = files.list(dir).stream().map(FileAccess.Entry::name).toList();
+            assertFalse(names.contains("config.yml"));
+            assertFalse(names.contains("granted.txt"));
+        }
+        assertEquals("original", Files.readString(dir.resolve("config.yml")));
+        assertEquals("original", Files.readString(dir.resolve("granted.txt")));
+        // Files with these names anywhere else are ordinary.
+        Files.writeString(server.resolve("granted.txt"), "x");
+        assertTrue(files.isSupported(files.root().resolve("granted.txt")));
+    }
+
+    @Test
+    void accessFilesCannotBeReachedThroughALink() throws Exception {
+        Path config = Files.writeString(data.resolve("config.yml"), "original");
+        Path link = files.root().resolve("link.yml");
+        try {
+            Files.createSymbolicLink(link, config);
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "symlinks not available here");
+        }
+        assertThrows(FileAccessException.class, () -> files.open(link));
+        assertFalse(files.isSupported(link));
+    }
+
+    private void refusesEverything(Path target, Path other) {
+        String name = target.toString();
+        assertFalse(files.isSupported(target), name);
+        assertThrows(FileAccessException.class, () -> files.open(target), name);
+        assertThrows(FileAccessException.class, () -> files.createBlank(target), name);
+        assertThrows(FileAccessException.class, () -> files.trash(target, "t"), name);
+        assertThrows(FileAccessException.class, () -> files.rename(target, "stolen.txt", "t"), name);
+        assertThrows(FileAccessException.class, () -> files.copy(target, "stolen.txt", "t"), name);
+        if (target.getParent().equals(other.getParent())) {
+            String plain = target.getFileName().toString();
+            assertThrows(FileAccessException.class, () -> files.rename(other, plain, "t"), name);
+            assertThrows(FileAccessException.class, () -> files.copy(other, plain, "t"), name);
+            assertThrows(FileAccessException.class, () -> files.createFolder(other.getParent(), plain, "t"), name);
+        }
+    }
+
+    @Test
     void readOnlyFilesCannotBeSaved() throws Exception {
         Files.createDirectories(server.resolve("logs"));
         Files.writeString(server.resolve("logs/latest.log"), "line\n");

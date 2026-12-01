@@ -40,7 +40,8 @@ public final class SessionManager {
 
     public void tick() {
         for (EditorSession session : new ArrayList<>(sessions.values())) {
-            if (!session.player().isOnline()) {
+            // Also closes the screen of a player whose access was just taken away.
+            if (!session.player().isOnline() || !plugin.isAllowed(session.player())) {
                 close(session.player());
             } else {
                 session.tick();

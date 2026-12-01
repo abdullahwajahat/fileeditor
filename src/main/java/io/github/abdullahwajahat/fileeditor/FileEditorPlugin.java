@@ -2,7 +2,9 @@ package io.github.abdullahwajahat.fileeditor;
 
 import io.github.abdullahwajahat.fileeditor.command.AccessListener;
 import io.github.abdullahwajahat.fileeditor.command.FilesCommand;
+import io.github.abdullahwajahat.fileeditor.config.AccessControl;
 import io.github.abdullahwajahat.fileeditor.config.EditorConfig;
+import io.github.abdullahwajahat.fileeditor.config.GrantedPlayers;
 import io.github.abdullahwajahat.fileeditor.files.FileAccess;
 import io.github.abdullahwajahat.fileeditor.session.InputListener;
 import io.github.abdullahwajahat.fileeditor.session.SessionManager;
@@ -26,6 +28,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  */
 public final class FileEditorPlugin extends JavaPlugin {
     private EditorConfig editorConfig;
+    private AccessControl access;
     private FileAccess files;
     private SessionManager sessions;
     private NamespacedKey bookKey;
@@ -76,6 +79,13 @@ public final class FileEditorPlugin extends JavaPlugin {
             getLogger().warning("No one can use FileEditor yet: add player UUIDs or names to "
                     + "allowed-players in plugins/FileEditor/config.yml, then run /files reload from the console.");
         }
+        GrantedPlayers granted = null;
+        try {
+            granted = new GrantedPlayers(getDataFolder().toPath().resolve(GrantedPlayers.FILE_NAME));
+        } catch (IOException e) {
+            getLogger().severe("Players given access in game have none until this is fixed: " + e.getMessage());
+        }
+        access = new AccessControl(editorConfig, granted);
         for (Player player : getServer().getOnlinePlayers()) {
             player.updateCommands();
         }
@@ -89,10 +99,23 @@ public final class FileEditorPlugin extends JavaPlugin {
         }
     }
 
-    /** Only players in allowed-players may use FileEditor. The console may only reload. */
+    /**
+     * Only players in allowed-players, and players they gave access to, may use
+     * FileEditor. The console may only reload.
+     */
     public boolean isAllowed(CommandSender sender) {
-        return sender instanceof Player player && editorConfig != null
-                && editorConfig.isAllowed(player.getUniqueId(), player.getName());
+        return sender instanceof Player player && access != null
+                && access.isAllowed(player.getUniqueId(), player.getName());
+    }
+
+    /** Only players in allowed-players may give access to others. */
+    public boolean isOwner(CommandSender sender) {
+        return sender instanceof Player player && access != null
+                && access.isOwner(player.getUniqueId(), player.getName());
+    }
+
+    public AccessControl access() {
+        return access;
     }
 
     public EditorConfig editorConfig() {

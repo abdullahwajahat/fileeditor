@@ -4,13 +4,15 @@
 # machine). It is always hidden from the in-game editor, so nobody can add
 # themselves to the list below from inside the game.
 
-# The ONLY players who can use /files, /fe and /fileeditor. Everyone else,
-# operators included, is refused and doesn't even see the commands.
+# The owners: they can use /files, /fe and /fileeditor, and can give other players
+# access in game with "/files access add <player>". Players given access that way
+# can't give access to anyone (they're saved in granted.txt, next to this file).
+# Everyone else, operators included, is refused and doesn't even see the commands.
 # Use UUIDs (safest: they never change) or player names, one per line:
 #   allowed-players:
 #     - "069a79f4-44e9-4726-a5be-fca90e38aaf5"
 #     - "Notch"
-# Anyone listed can change any file allowed below, including server.properties,
+# Anyone listed or given access can change any file allowed below, including server.properties,
 # ops.json and other plugins' files, so only list people you'd trust with the
 # console. After editing this file run /files reload from the console.
 allowed-players: []
