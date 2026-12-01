@@ -14,3 +14,7 @@ commands:
     description: Open the in-game file editor.
     usage: /<command> [path | close | recenter | cancel | reload | access]
     aliases: [fe, fileeditor]
+  # Only for players listed under allowed-players, not for players they gave access to.
+  console:
+    description: Run a command as the console, or watch the console live.
+    usage: /<command> [command]

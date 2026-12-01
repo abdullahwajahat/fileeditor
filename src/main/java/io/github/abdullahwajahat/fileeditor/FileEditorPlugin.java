@@ -1,16 +1,20 @@
 package io.github.abdullahwajahat.fileeditor;
 
 import io.github.abdullahwajahat.fileeditor.command.AccessListener;
+import io.github.abdullahwajahat.fileeditor.command.ConsoleCommand;
 import io.github.abdullahwajahat.fileeditor.command.FilesCommand;
 import io.github.abdullahwajahat.fileeditor.config.AccessControl;
 import io.github.abdullahwajahat.fileeditor.config.EditorConfig;
 import io.github.abdullahwajahat.fileeditor.config.GrantedPlayers;
+import io.github.abdullahwajahat.fileeditor.console.ConsoleAppender;
+import io.github.abdullahwajahat.fileeditor.console.ConsoleFeed;
 import io.github.abdullahwajahat.fileeditor.files.FileAccess;
 import io.github.abdullahwajahat.fileeditor.session.InputListener;
 import io.github.abdullahwajahat.fileeditor.session.SessionManager;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.logging.Level;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.command.CommandSender;
@@ -32,6 +36,8 @@ public final class FileEditorPlugin extends JavaPlugin {
     private FileAccess files;
     private SessionManager sessions;
     private NamespacedKey bookKey;
+    /** Stops listening to the console; null if that couldn't be started. */
+    private Runnable stopConsole;
 
     @Override
     public void onEnable() {
@@ -49,9 +55,23 @@ public final class FileEditorPlugin extends JavaPlugin {
         FilesCommand command = new FilesCommand(this);
         files.setExecutor(command);
         files.setTabCompleter(command);
-        getServer().getPluginManager().registerEvents(new AccessListener(this, files), this);
+        getServer().getPluginManager().registerEvents(new AccessListener(this, files, this::isAllowed), this);
+
+        ConsoleFeed feed = new ConsoleFeed();
+        PluginCommand console = Objects.requireNonNull(getCommand("console"), "console command missing from plugin.yml");
+        ConsoleCommand consoleCommand = new ConsoleCommand(this, feed);
+        console.setExecutor(consoleCommand);
+        console.setTabCompleter(consoleCommand);
+        getServer().getPluginManager().registerEvents(consoleCommand, this);
+        getServer().getPluginManager().registerEvents(new AccessListener(this, console, this::isOwner), this);
+        try {
+            stopConsole = ConsoleAppender.attach(feed::add);
+        } catch (RuntimeException | LinkageError e) {
+            getLogger().log(Level.WARNING, "/console can run commands but can't show their output here", e);
+        }
 
         getServer().getScheduler().runTaskTimer(this, sessions::tick, 1L, 1L);
+        getServer().getScheduler().runTaskTimer(this, consoleCommand::tick, 1L, 1L);
 
         FileAccess access = this.files;
         int keepDays = editorConfig.backupKeepDays();
@@ -62,6 +82,9 @@ public final class FileEditorPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (stopConsole != null) {
+            stopConsole.run();
+        }
         if (sessions != null) {
             sessions.closeAll();
         }

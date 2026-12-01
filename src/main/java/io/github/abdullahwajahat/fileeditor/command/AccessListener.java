@@ -4,21 +4,23 @@ import io.github.abdullahwajahat.fileeditor.FileEditorPlugin;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Predicate;
+import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerCommandSendEvent;
 
 /**
- * Hides /files, /fe and /fileeditor from the command list (and tab-complete)
- * of every player who isn't in allowed-players.
+ * Hides a command and its aliases from the command list (and tab-complete) of
+ * every player who may not use it.
  */
 public final class AccessListener implements Listener {
-    private final FileEditorPlugin plugin;
+    private final Predicate<CommandSender> mayUse;
     private final Set<String> labels = new HashSet<>();
 
-    public AccessListener(FileEditorPlugin plugin, PluginCommand command) {
-        this.plugin = plugin;
+    public AccessListener(FileEditorPlugin plugin, PluginCommand command, Predicate<CommandSender> mayUse) {
+        this.mayUse = mayUse;
         String namespace = plugin.getName().toLowerCase(Locale.ROOT) + ":";
         Set<String> names = new HashSet<>(command.getAliases());
         names.add(command.getName());
@@ -31,7 +33,7 @@ public final class AccessListener implements Listener {
 
     @EventHandler
     public void onCommandSend(PlayerCommandSendEvent event) {
-        if (!plugin.isAllowed(event.getPlayer())) {
+        if (!mayUse.test(event.getPlayer())) {
             event.getCommands().removeIf(c -> labels.contains(c.toLowerCase(Locale.ROOT)));
         }
     }

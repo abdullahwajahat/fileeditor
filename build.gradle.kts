@@ -20,9 +20,12 @@ repositories {
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:$paperApi")
+    // Part of every Paper server; /console uses it to show what the console prints.
+    compileOnly("org.apache.logging.log4j:log4j-core:2.26.0")
 
     // Tests build EditorConfig/FileAccess directly, which need the API classes on the classpath.
     testImplementation("io.papermc.paper:paper-api:$paperApi")
+    testImplementation("org.apache.logging.log4j:log4j-core:2.26.0")
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

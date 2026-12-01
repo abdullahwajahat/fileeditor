@@ -7,6 +7,8 @@
 # The owners: they can use /files, /fe and /fileeditor, and can give other players
 # access in game with "/files access add <player>". Players given access that way
 # can't give access to anyone (they're saved in granted.txt, next to this file).
+# Owners, and only owners, can also use /console, which runs commands as the
+# server console. Use UUIDs here, so nobody can become an owner by taking a name.
 # Everyone else, operators included, is refused and doesn't even see the commands.
 # Use UUIDs (safest: they never change) or player names, one per line:
 #   allowed-players:

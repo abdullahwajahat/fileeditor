@@ -149,6 +149,23 @@ All of these work only for owners and players they gave access to. The console c
 | `/files access add <player>` | Owners only: give a player access |
 | `/files access remove <player>` | Owners only: take away access given in game |
 | `/files access list` | Owners only: who was given access, and by whom |
+| `/console <command>` | Owners only: run a command as the server console and see its output |
+| `/console` | Owners only: turn a live view of the console on or off |
+
+### The console
+
+`/console` is only for owners (the players in `config.yml`), not for players they gave access to, and is
+hidden from everyone else. It runs commands as the real console, so anything the console can do works,
+including `stop`. After a command you see everything the console prints for 3 seconds, which can include
+lines from other things happening on the server; the live view shows it until you turn it off or leave.
+A flood of messages is cut short and the rest is left to the server log. Every command is logged with
+who ran it.
+
+The command has to come from the owner's own game. If `/execute`, a command block or another plugin
+tries to run it as an owner, it's refused and logged, so being op isn't a way in. For the same reason,
+command aliases and "sudo" commands that lead to `/console` don't work.
+
+If another plugin already has `/console`, use `/fileeditor:console`.
 
 ## Safety
 
