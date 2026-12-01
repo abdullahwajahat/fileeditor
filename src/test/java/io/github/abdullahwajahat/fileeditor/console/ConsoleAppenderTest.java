@@ -2,7 +2,6 @@ package io.github.abdullahwajahat.fileeditor.console;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import java.util.ArrayList;
 import java.util.List;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -15,19 +14,21 @@ class ConsoleAppenderTest {
     @Test
     void passesOnWhatTheConsoleShowsUntilStopped() {
         Configurator.setRootLevel(Level.DEBUG);
-        Logger logger = LogManager.getLogger("SomePlugin");
-        List<String> lines = new ArrayList<>();
-        Runnable stop = ConsoleAppender.attach(lines::add);
+        Logger plugin = LogManager.getLogger("SomePlugin");
+        ConsoleLog log = new ConsoleLog();
+        Runnable stop = ConsoleAppender.attach(log::add);
         try {
-            logger.info("Hello {}", "there");
-            logger.debug("not shown in the console");
-            logger.warn("careful");
-            logger.error("broken", new IllegalStateException("why"));
+            plugin.info("Hello {}", "there");
+            plugin.debug("not shown in the console");
+            plugin.warn("careful");
+            LogManager.getLogger("net.minecraft.server.MinecraftServer").info("Done");
+            LogManager.getRootLogger().error("broken", new IllegalStateException("why"));
         } finally {
             stop.run();
         }
-        logger.info("after");
-        assertEquals(List.of("Hello there", "[WARN] careful",
-                "[ERROR] broken\njava.lang.IllegalStateException: why"), lines);
+        plugin.info("after");
+        assertEquals(List.of("INFO [SomePlugin] Hello there", "WARN [SomePlugin] careful", "INFO Done",
+                        "ERROR broken", "ERROR java.lang.IllegalStateException: why"),
+                log.since(0).stream().map(l -> l.level() + " " + l.text()).toList());
     }
 }

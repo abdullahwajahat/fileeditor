@@ -131,7 +131,7 @@ public final class InputListener implements Listener {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onLegacyChat(org.bukkit.event.player.AsyncPlayerChatEvent event) {
         EditorSession session = session(event.getPlayer());
-        if (session != null && session.claimChat(event.getMessage())) {
+        if (session != null && session.claimChat(event.getMessage(), event.isAsynchronous())) {
             event.setCancelled(true);
             try {
                 event.getRecipients().clear();
@@ -148,7 +148,7 @@ public final class InputListener implements Listener {
             return;
         }
         String text = PlainTextComponentSerializer.plainText().serialize(event.originalMessage());
-        if (session.claimChat(text)) {
+        if (session.claimChat(text, event.isAsynchronous())) {
             event.setCancelled(true);
             try {
                 event.viewers().clear();

@@ -7,6 +7,7 @@ import io.github.abdullahwajahat.fileeditor.files.FileAccess;
 import io.github.abdullahwajahat.fileeditor.files.FileAccessException;
 import io.github.abdullahwajahat.fileeditor.files.TextDocument;
 import io.github.abdullahwajahat.fileeditor.session.BrowserView;
+import io.github.abdullahwajahat.fileeditor.session.ConsoleView;
 import io.github.abdullahwajahat.fileeditor.session.EditorSession;
 import io.github.abdullahwajahat.fileeditor.session.EditorView;
 import java.nio.file.Files;
@@ -99,7 +100,7 @@ public final class FilesCommand implements TabExecutor {
         }
 
         if (args.length == 0) {
-            if (existing != null) {
+            if (existing != null && !(existing.view() instanceof ConsoleView)) {
                 existing.recenter();
             } else {
                 EditorSession session = plugin.sessions().getOrCreate(player);

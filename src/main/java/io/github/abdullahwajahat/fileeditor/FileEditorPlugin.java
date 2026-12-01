@@ -7,7 +7,7 @@ import io.github.abdullahwajahat.fileeditor.config.AccessControl;
 import io.github.abdullahwajahat.fileeditor.config.EditorConfig;
 import io.github.abdullahwajahat.fileeditor.config.GrantedPlayers;
 import io.github.abdullahwajahat.fileeditor.console.ConsoleAppender;
-import io.github.abdullahwajahat.fileeditor.console.ConsoleFeed;
+import io.github.abdullahwajahat.fileeditor.console.ConsoleLog;
 import io.github.abdullahwajahat.fileeditor.files.FileAccess;
 import io.github.abdullahwajahat.fileeditor.session.InputListener;
 import io.github.abdullahwajahat.fileeditor.session.SessionManager;
@@ -57,21 +57,19 @@ public final class FileEditorPlugin extends JavaPlugin {
         files.setTabCompleter(command);
         getServer().getPluginManager().registerEvents(new AccessListener(this, files, this::isAllowed), this);
 
-        ConsoleFeed feed = new ConsoleFeed();
+        ConsoleLog log = new ConsoleLog();
         PluginCommand console = Objects.requireNonNull(getCommand("console"), "console command missing from plugin.yml");
-        ConsoleCommand consoleCommand = new ConsoleCommand(this, feed);
+        ConsoleCommand consoleCommand = new ConsoleCommand(this, log);
         console.setExecutor(consoleCommand);
         console.setTabCompleter(consoleCommand);
-        getServer().getPluginManager().registerEvents(consoleCommand, this);
         getServer().getPluginManager().registerEvents(new AccessListener(this, console, this::isOwner), this);
         try {
-            stopConsole = ConsoleAppender.attach(feed::add);
+            stopConsole = ConsoleAppender.attach(log::add);
         } catch (RuntimeException | LinkageError e) {
             getLogger().log(Level.WARNING, "/console can run commands but can't show their output here", e);
         }
 
         getServer().getScheduler().runTaskTimer(this, sessions::tick, 1L, 1L);
-        getServer().getScheduler().runTaskTimer(this, consoleCommand::tick, 1L, 1L);
 
         FileAccess access = this.files;
         int keepDays = editorConfig.backupKeepDays();

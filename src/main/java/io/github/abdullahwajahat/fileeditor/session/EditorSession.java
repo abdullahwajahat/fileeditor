@@ -34,7 +34,7 @@ public final class EditorSession {
     private View view;
     private String statusText = "";
     private NamedTextColor statusColor = NamedTextColor.GRAY;
-    private volatile Consumer<String> pendingInput;
+    private volatile Prompt pendingInput;
     /** The last chat message taken as an answer, so the second chat event for it is hidden too. */
     private String claimedText;
     private long claimedAt;
@@ -42,6 +42,10 @@ public final class EditorSession {
     private List<String> clipboard = List.of();
     private long lastClick;
     private long lastSneak;
+
+    /** @param typedOnly only takes chat the player's own client sent, and ends if another page is shown */
+    private record Prompt(Consumer<String> handler, boolean typedOnly) {
+    }
 
     /** A Book and Quill handed to the player; its pages replace lines once they click Done. */
     private record BookEdit(Consumer<List<String>> onDone, int slot, int previousSlot) {
@@ -89,6 +93,10 @@ public final class EditorSession {
     }
 
     public void show(View next) {
+        Prompt prompt = pendingInput;
+        if (view != next && prompt != null && prompt.typedOnly()) {
+            pendingInput = null;
+        }
         view = next;
         render();
     }
@@ -180,6 +188,10 @@ public final class EditorSession {
             screen.recenter();
         }
         screen.updatePointer();
+        // Last, because the view may close this session.
+        if (view != null) {
+            view.tick();
+        }
     }
 
     // ---- chat prompts ----
@@ -193,7 +205,19 @@ public final class EditorSession {
      * is offered as a clickable link that puts that text in their chat box.
      */
     public void requestInput(String prompt, String suggestion, Consumer<String> handler) {
-        pendingInput = handler;
+        request(prompt, suggestion, new Prompt(handler, false));
+    }
+
+    /**
+     * Like {@link #requestInput}, but only takes what the player types themselves,
+     * never chat another plugin sends as them (such as Essentials' /sudo).
+     */
+    public void requestTypedInput(String prompt, Consumer<String> handler) {
+        request(prompt, null, new Prompt(handler, true));
+    }
+
+    private void request(String prompt, String suggestion, Prompt pending) {
+        pendingInput = pending;
         Component message = Component.text("[FileEditor] ", NamedTextColor.GOLD)
                 .append(Component.text(prompt, NamedTextColor.WHITE));
         Component actions = Component.text("  ");
@@ -219,21 +243,24 @@ public final class EditorSession {
      * <p>Paper fires the old AsyncPlayerChatEvent and then the new AsyncChatEvent
      * for the same message. The first one to arrive takes the answer; the second
      * recognises the same text and is cancelled too, without using it twice.
+     *
+     * @param typed true if the player's client sent it. That chat is handled off the
+     *              main thread; chat a plugin sends as the player is not.
      */
-    public synchronized boolean claimChat(String text) {
+    public synchronized boolean claimChat(String text, boolean typed) {
         long now = System.currentTimeMillis();
         if (claimedText != null && now - claimedAt < 2000 && claimedText.equals(text)) {
             claimedText = null;
             return true;
         }
-        Consumer<String> handler = pendingInput;
-        if (handler == null) {
+        Prompt prompt = pendingInput;
+        if (prompt == null || prompt.typedOnly() && !typed) {
             return false;
         }
         pendingInput = null;
         claimedText = text;
         claimedAt = now;
-        plugin.getServer().getScheduler().runTask(plugin, () -> deliverInput(handler, text));
+        plugin.getServer().getScheduler().runTask(plugin, () -> deliverInput(prompt.handler(), text));
         return true;
     }
 
